@@ -1,6 +1,6 @@
 {
   "name": "tornado-deck",
-  "version": "0.5.0",
+  "version": "0.5.1-beta.1",
   "scripts": {
     "test": "node test/core.test.mjs && node test/update.test.mjs && node test/decode.test.mjs && node test/aircraft.test.mjs && node test/landing.test.mjs && node test/perf.test.mjs",
     "build": "node build.mjs"
