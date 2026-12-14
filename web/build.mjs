@@ -1,0 +1,7 @@
+// Собирает приложение в один файл: dist/index.html и android/assets/index.html.
+import { build } from 'esbuild'; import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'; import path from 'node:path';
+const VERSION = JSON.parse(readFileSync('package.json', 'utf8')).version, F = 'fonts/', font = (n, f, w) => `@font-face{font-family:${n};font-weight:${w};src:url(data:font/x;base64,${readFileSync(F + f, 'base64')})}`;
+const js = await build({ entryPoints: ['src/app.js'], bundle: true, minify: true, format: 'iife', target: 'chrome90', charset: 'utf8', write: false, logLevel: 'warning', define: { VERSION: JSON.stringify(VERSION) }, alias: { '@flybywiresim/fbw-sdk': path.resolve('src/fbw-sdk.ts'), '@microsoft/msfs-sdk': path.resolve('src/sdk-shim.js') } });
+const css = font('B', 'B612-Bold.ttf', 700) + font('B', 'B612-Regular.ttf', 400) + font('P', 'IBMPlexSans-Regular.woff2', 400) + font('P', 'IBMPlexSans-SemiBold.woff2', 600) ; const [base, skin, win] = readFileSync('src/app.css', 'utf8').split('/*@@*/');
+const html = readFileSync('src/index.html', 'utf8').replace('@@CSS@@', () => css + base).replace('@@SKIN@@', () => skin).replace('@@WIN@@', () => win).replace('@@JS@@', () => js.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'));
+for (const d of ['dist', '../android/assets']) { mkdirSync(d, { recursive: true }); writeFileSync(d + '/index.html', html); } console.log('index.html', Math.round(html.length / 1024), 'КБ');

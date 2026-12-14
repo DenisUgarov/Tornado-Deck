@@ -1,0 +1,11 @@
+android/out/
+android/assets/index.html
+*.keystore
+web/node_modules/
+web/out/
+web/dist/
+web/shots/
+vendor/samples/
+*.apk
+private/
+__pycache__/

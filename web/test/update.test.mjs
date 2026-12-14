@@ -1,0 +1,7 @@
+import assert from 'node:assert/strict'; import { execFileSync } from 'node:child_process'; import { code, pick } from '../src/update.js';
+const r = (tag, o = {}) => ({ tag_name: tag, prerelease: /beta/.test(tag), draft: false, body: 'что нового', assets: [{ name: 'Tornado-Deck.apk', size: 4e5, digest: 'sha256:' + 'a'.repeat(64) }], ...o });
+assert.equal(code('0.5.0'), 50099); assert.equal(code('v0.5.0-beta.1'), 50001); assert(code('0.5.1-beta.1') > code('0.5.0')); assert(code('0.10.0') > code('0.9.9')); for (const x of ['', null, 'latest', 'v1', '0.5.0-beta.0', '0.5.0-rc.1']) assert.equal(code(x), 0);
+const L = [r('v0.5.0'), r('v0.6.0-beta.2'), r('v0.6.0-beta.1'), r('v0.5.1')];
+assert.equal(pick(L, '0.5.0', false).tag, 'v0.5.1'); assert.equal(pick(L, '0.5.0', true).tag, 'v0.6.0-beta.2'); assert.equal(pick(L, '0.5.1', false), null); assert.equal(pick([r('v0.6.0'), ...L], '0.6.0-beta.2', true).tag, 'v0.6.0'); assert.equal(pick([r('v0.4.0')], '0.5.0', true), null);
+assert.equal(pick([r('v9.0.0', { draft: true }), r('v9.0.0', { assets: [] }), r('v9.0.0', { assets: [{ name: 'Tornado-Deck.apk', digest: null }] }), r('v9.0.0\'&x')], '0.5.0', true), null); assert.equal(pick({ message: 'x' }, '0.5.0', true), null); assert.equal(pick([r('v0.7.0-beta.1', { prerelease: false })], '0.5.0', false), null);
+for (const v of ['0.5.0', '0.5.0-beta.1', '1.12.3']) assert.equal(Number(execFileSync('python', ['-I', '../version.py', v])), code(v)); console.log('update: ok');

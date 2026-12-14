@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.denflight">
+<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+<queries><package android:name="com.navigraph.chartsrn"/><package android:name="com.google.android.youtube"/><package android:name="com.sec.android.gallery3d"/><package android:name="com.google.android.projection.gearhead"/></queries>
+<application android:enableOnBackInvokedCallback="false" android:label="Tornado Deck" android:icon="@mipmap/ic" android:hardwareAccelerated="true" android:allowBackup="false" android:networkSecurityConfig="@xml/net">
+<activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboardHidden" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity></application></manifest>
