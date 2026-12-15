@@ -9,7 +9,11 @@ from pathlib import Path
 PORT, HERE = 8777, Path(__file__).resolve().parent
 PAGE = HERE.parent / "web/dist/index.html"
 VARS = [("PLANE LATITUDE", "degrees", "lat"), ("PLANE LONGITUDE", "degrees", "lon"), ("INDICATED ALTITUDE", "feet", "alt"), ("GROUND VELOCITY", "knots", "gs"),
-        ("SIM ON GROUND", "bool", "ground"), ("TOTAL WEIGHT", "kilograms", "weight"), ("CG PERCENT", "percent", "cg"), ("FUEL TOTAL QUANTITY WEIGHT", "kilograms", "fuel"), ("PLANE HEADING DEGREES TRUE", "degrees", "hdg")]
+        ("SIM ON GROUND", "bool", "ground"), ("TOTAL WEIGHT", "kilograms", "weight"), ("CG PERCENT", "percent", "cg"), ("FUEL TOTAL QUANTITY WEIGHT", "kilograms", "fuel"), ("PLANE HEADING DEGREES TRUE", "degrees", "hdg"),
+        # приборы для экрана «Полёт» (с 0.5.2)
+        ("AIRSPEED INDICATED", "knots", "ias"), ("VERTICAL SPEED", "feet per minute", "vs"), ("PLANE HEADING DEGREES MAGNETIC", "degrees", "hdgm"), ("PLANE ALT ABOVE GROUND", "feet", "agl"),
+        ("AMBIENT WIND DIRECTION", "degrees", "wdir"), ("AMBIENT WIND VELOCITY", "knots", "wspd"), ("AMBIENT TEMPERATURE", "celsius", "oat"), ("KOHLSMAN SETTING MB", "millibars", "qnh"),
+        ("AUTOPILOT MASTER", "bool", "ap"), ("GEAR HANDLE POSITION", "bool", "gear"), ("FLAPS HANDLE INDEX", "number", "flaps")]
 TEXT = [("TITLE", "title", 9, 256), ("ATC MODEL", "model", 6, 32)]              # SIMCONNECT_DATATYPE_STRING256 и STRING32
 SIZE = 8 * len(VARS) + sum(t[3] for t in TEXT)
 ID_OPEN, ID_QUIT, ID_DATA, ID_STATE = 2, 3, 8, 15
@@ -23,7 +27,7 @@ def parse(raw):
     if len(raw) < SIZE: return None
     d = dict(zip([v[2] for v in VARS], struct.unpack_from(f"<{len(VARS)}d", raw))); off = 8 * len(VARS)
     for _, key, _, n in TEXT: d[key] = cstr(raw[off:off + n]); off += n
-    d["ground"] = d["ground"] > .5
+    for k in ("ground", "ap", "gear"): d[k] = d[k] > .5
     return d if d["title"] and d["weight"] > 100 else None                         # меню: самолёт ещё не загружен
 
 
@@ -126,7 +130,7 @@ def watch(fake=None):
     link = Link()
     while True:
         try:
-            if fake: d, link.sim = dict(lat=32.0114, lon=34.8867, alt=135, gs=0, ground=True, weight=66900, cg=27.3, fuel=8200, hdg=76, title=fake, model=""), "проверка, не симулятор"
+            if fake: d, link.sim = dict(lat=32.0114, lon=34.8867, alt=135, gs=0, ground=True, weight=66900, cg=27.3, fuel=8200, hdg=76, title=fake, model="", ias=0, vs=0, hdgm=72, agl=0, wdir=290, wspd=8, oat=14, qnh=1015, ap=False, gear=True, flaps=0), "проверка, не симулятор"
             else: d = link.read()
             if d:
                 folder = re.search(r"airplanes[\\/](.+)[\\/]", link.path, re.I)

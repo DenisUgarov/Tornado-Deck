@@ -128,14 +128,24 @@ const btn = (a, t, k = '') => `<button class="btn ${k}" data-a="${a}">${t}</butt
 const ic = p => `<svg viewBox="0 0 24 24" stroke-width="1.6">${p}</svg>`;
 const needPlan = () => [['np', `<div class="hero"><b class="h">Плана пока нет</b></div><p class="mid big">Впиши своё имя в SimBrief, и план полёта загрузится сам. Пароль не нужен.</p><div class="row fld"><input class="in" data-c="sb" value="${esc(cfg.sb)}" placeholder="Имя или Pilot ID" autocapitalize="off" autocomplete="off" spellcheck="false">${btn('plan', st.busy ? 'Загружаю…' : 'Загрузить план', 'k')}</div>${st.planErr ? note('red', esc(st.planErr)) : ''}<div class="row">${cfg.sb ? sbLink(aircraft()?.icao || '', '', 'Составить план в SimBrief') : ''}${btn('demo', 'Показать пример')}</div>`]];
 
+// Приборы из симулятора (мост): скорость, высота, курс, ветер. Нет значения: N/A.
+const num = v => typeof v === 'number' && isFinite(v);
+function instr() {
+  const s = st.sim; if (!s) return [];
+  const v = (x, d = 0) => num(x) ? f0(d ? Math.round(x / d) * d : x) : NA, deg = x => num(x) ? String(Math.round(x) % 360 || 360).padStart(3, '0') : NA;
+  return [['fi', `<div class="cells">${cell('Приборная', v(s.ias), 'kt')}${cell(st.plan ? 'Над землёй' : 'Высота', st.plan ? v(s.agl, 10) : v(s.alt, 10), 'ft')}${cell('Вертикальная', num(s.vs) ? (s.vs > 0 ? '+' : '') + f0(Math.round(s.vs / 10) * 10) : NA, 'ft/min')}${cell('Курс', deg(s.hdgm), '°M')}</div>`],
+    ['fj', `<div class="cells">${cell('Ветер', num(s.wspd) ? deg(s.wdir) + '/' + f0(s.wspd) : NA, 'kt')}${cell('Снаружи', v(s.oat), '°C')}${cell('QNH', v(s.qnh), 'hPa')}${cell('АП · шасси · закр.', `${s.ap === undefined ? NA : s.ap ? 'ВКЛ' : 'выкл'} · ${s.gear === undefined ? NA : s.gear ? 'вып' : 'убр'} · ${num(s.flaps) ? f0(s.flaps) : NA}`)}</div>`]];
+}
+
 function flight() {
-  const p = st.plan, me = position(); if (!p) return needPlan();
+  const p = st.plan, me = position(); if (!p) return [...instr(), ...needPlan()];
   const out = [], here = me && me.lat !== null && me.lon !== null, far = here ? C.nm(me, p.to) : null, done = here ? C.nm(p.from, me) : 0, total = p.nm || C.nm(p.from, p.to), moving = here && me.gs > 40;
   const eta = moving ? Date.now() + far / me.gs * 36e5 : p.on, tod = moving && me.alt > 10000 ? far - (me.alt - (p.to.elev || 0)) / 1000 * 3 : null, left = p.off ? Math.round((p.off - Date.now()) / 6e4) : null;
   const hero = tod !== null && tod > 0 ? ['До начала снижения', f0(tod), `NM · ${f0(tod / me.gs * 60)} мин`] : moving ? [`До ${esc(p.to.icao)} по прямой`, f0(far), 'NM'] : left !== null && left >= 0 && left < 1440 ? ['До взлёта по плану', left < 100 ? left : dur(left * 60), left < 100 ? 'мин' : 'ч'] : ['Взлёт по плану', hm(p.off), 'UTC'];
   out.push(['fh', `<div class="row"><div class="hero"><span class="l">${hero[0]}</span><br><b>${hero[1]}</b> <small>${hero[2]}</small></div><div class="side hero"><span class="l">Посадка в ${esc(p.to.icao)}</span><br><b>${hm(eta)}</b> <small>UTC</small><br><span class="mid">${moving ? 'по текущей скорости' : 'по плану'}</span></div></div>`]);
   const x = 10 + 900 * (moving ? done / (done + far) : 0);
   out.push(['fr', `<svg class="route" viewBox="0 0 957 84" width="100%"><path d="M10 42H${x.toFixed(0)}" stroke-width="5"/><path d="M${x.toFixed(0)} 42H947" stroke-width="2" stroke-dasharray="2 8"/><circle cx="10" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><circle cx="947" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><path d="M${(x + 18).toFixed(0)} 42l-28-14 7 14-7 14z" fill="var(--ink)"/><text x="4" y="80" font-size="16">${esc(p.from.icao)}</text><text x="953" y="80" font-size="16" text-anchor="end">${esc(p.to.icao)}</text></svg>`]);
+  out.push(...instr());
   out.push(['fc', here ? `<div class="cells">${cell('Высота', f0(me.alt), 'ft')}${cell('Путевая', f0(me.gs), 'kt')}${cell('Осталось по прямой', f0(far), 'NM')}${cell('Данные от', hm(me.at), 'UTC')}</div>` : `<div class="cells">${cell('Рейс', esc(p.flight || NA))}${cell('Эшелон', p.fl ? 'FL' + Math.round(p.fl / 100) : NA)}${cell('Расстояние', f0(total), 'NM')}${cell('В пути', dur(p.ete))}</div>`]);
   out.push(['fv', `<div class="cells">${cell('Полоса вылета', esc(p.from.rwy || NA))}${cell('SID', esc(p.sid || NA))}${cell('STAR', esc(p.star || NA))}${cell('Полоса прибытия', esc(p.to.rwy || NA))}</div>`]);
   out.push(['fn', `<p class="mid">${here ? `${me.sim ? (st.sim.fake ? 'Проверка моста, не симулятор' : 'Позиция из симулятора') : `Позиция из сети ${cfg.net}`}, ${esc(me.cs)}. Начало снижения: правило 3 NM на 1000 футов.` : `Высота, скорость и остаток пути появятся, когда на компьютере запущены симулятор и мост Tornado Deck. Если летаешь в ${cfg.net}, хватит и сети.`}</p>`]);
