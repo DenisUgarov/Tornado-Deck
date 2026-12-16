@@ -11,7 +11,7 @@ rm -rf "$OUT"; mkdir -p "$APP/www"
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 echo "Xcode: $(xcodebuild -version | head -1), SDK: $SDK"
 xcrun --sdk iphoneos clang -fobjc-arc -fmodules -O2 -arch arm64 -miphoneos-version-min=12.0 -isysroot "$SDK" \
-  -framework UIKit -framework WebKit -framework Foundation \
+  -framework UIKit -framework WebKit -framework Foundation -framework SystemConfiguration \
   -Wl,-no_fixup_chains \
   src/main.m -o "$APP/TornadoDeck"
 sed -e "s/@@VERSION@@/${VERSION%%-*}/" -e "s/@@BUILD@@/$BUILD/" Info.plist > "$APP/Info.plist"

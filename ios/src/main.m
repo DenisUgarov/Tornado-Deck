@@ -7,6 +7,7 @@
 //             (программа слушает порт 8778 на самом iPad, компьютер подключается через usbmux).
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#import <SystemConfiguration/SystemConfiguration.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -117,7 +118,11 @@ static const int kUsbPort = 8778;
       UIDevice *d = UIDevice.currentDevice; d.batteryMonitoringEnabled = YES;
       int bat = d.batteryLevel < 0 ? -1 : (int)lroundf(d.batteryLevel * 100);
       BOOL chg = d.batteryState == UIDeviceBatteryStateCharging || d.batteryState == UIDeviceBatteryStateFull;
-      js = [NSString stringWithFormat:@"{\"bat\":%d,\"chg\":%@,\"usb\":%@}", bat, chg ? @"true" : @"false", [[DFUsbState shared] stateJSON] ? @"true" : @"false"];
+      // Wi-Fi: у iPad Air 1 (A1474) нет сотовой связи, так что «сеть есть и не сотовая» = Wi-Fi.
+      struct sockaddr_in z = {0}; z.sin_len = sizeof(z); z.sin_family = AF_INET; SCNetworkReachabilityFlags f = 0; BOOL wifi = NO;
+      SCNetworkReachabilityRef r = SCNetworkReachabilityCreateWithAddress(NULL, (const struct sockaddr *)&z);
+      if (r) { if (SCNetworkReachabilityGetFlags(r, &f)) wifi = (f & kSCNetworkReachabilityFlagsReachable) && !(f & kSCNetworkReachabilityFlagsIsWWAN); CFRelease(r); }
+      js = [NSString stringWithFormat:@"{\"bat\":%d,\"chg\":%@,\"usb\":%@,\"wifi\":%@}", bat, chg ? @"true" : @"false", [[DFUsbState shared] stateJSON] ? @"true" : @"false", wifi ? @"true" : @"false"];
     };
     if (NSThread.isMainThread) read(); else dispatch_sync(dispatch_get_main_queue(), read);
     [self reply:task code:200 type:@"application/json" data:[js dataUsingEncoding:NSUTF8StringEncoding]];
