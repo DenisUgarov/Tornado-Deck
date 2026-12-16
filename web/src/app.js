@@ -30,9 +30,10 @@ async function get(url, ms = 20000) {
     if (j === null) throw new Error('пустой ответ'); return j;
   } catch (e) { if (e.name === 'AbortError') throw new Error('долго не отвечает'); if (e instanceof TypeError) throw new Error('нет связи'); throw e; } finally { clearTimeout(t); }
 }
-async function loadPlan() {
+/** manual: нажата кнопка. Сам по себе не возвращает план, который ты сбросил. */
+async function loadPlan(manual = true) {
   if (!cfg.sb || st.busy) return; st.busy = true; st.planErr = ''; draw();
-  try { const id = cfg.sb, d = await get(`https://www.simbrief.com/api/xml.fetcher.php?${/^\d+$/.test(id) ? 'userid' : 'username'}=${encodeURIComponent(id)}&json=1`); setPlan(d, C.parsePlan(d), false); }
+  try { const id = cfg.sb, d = await get(`https://www.simbrief.com/api/xml.fetcher.php?${/^\d+$/.test(id) ? 'userid' : 'username'}=${encodeURIComponent(id)}&json=1`), p = C.parsePlan(d); if (manual || p.made !== load('gone', null)) { save('gone', null); setPlan(d, p, false); } }
   catch (e) { const s = e.body?.fetch?.status; st.planErr = /No flight plan/i.test(s || '') ? 'SimBrief тебя узнал, но готового плана там нет. Составь план (Generate) и загрузи снова.' : /Unknown User/i.test(s || '') ? 'SimBrief не знает такого имени или номера.' : s ? `SimBrief ответил: ${s}` : `План не загрузился: ${e.message}`; }
   st.busy = false; draw(); refreshWx(true);
 }
@@ -129,7 +130,7 @@ async function go() {
 const cell = (l, v, u = '', c = '') => `<div class="${c}"><span class="l">${l}</span><b>${v} <small>${u}</small></b></div>`;
 const btn = (a, t, k = '') => `<button class="btn ${k}" data-a="${a}">${t}</button>`, note = (k, t) => `<p class="note ${k}">${t}</p>`;
 const ic = p => `<svg viewBox="0 0 24 24" stroke-width="1.6">${p}</svg>`;
-const needPlan = () => [['np', `<div class="hero"><b class="h">Плана пока нет</b></div><p class="mid big">Впиши своё имя в SimBrief, и план полёта загрузится сам. Пароль не нужен.</p><div class="row fld"><input class="in" data-c="sb" value="${esc(cfg.sb)}" placeholder="Имя или Pilot ID" autocapitalize="off" autocomplete="off" spellcheck="false">${btn('plan', st.busy ? 'Загружаю…' : 'Загрузить план', 'k')}</div>${st.planErr ? note('red', esc(st.planErr)) : ''}<div class="row">${cfg.sb ? sbLink(aircraft()?.icao || '', '', 'Составить план в SimBrief') : ''}${btn('demo', 'Показать пример')}</div>`]];
+const needPlan = () => [['np', `<div class="hero"><b class="h">Плана пока нет</b></div><p class="mid big">${cfg.sb ? 'Составь план в SimBrief и нажми «Загрузить план».' : 'Впиши своё имя в SimBrief, и план полёта загрузится сам. Пароль не нужен.'}</p><div class="row fld"><input class="in" data-c="sb" value="${esc(cfg.sb)}" placeholder="Имя или Pilot ID" autocapitalize="off" autocomplete="off" spellcheck="false">${btn('plan', st.busy ? 'Загружаю…' : 'Загрузить план', 'k')}</div>${st.planErr ? note('red', esc(st.planErr)) : ''}<div class="row">${cfg.sb ? sbLink(aircraft()?.icao || '', '', 'Составить план в SimBrief') : ''}${btn('demo', 'Показать пример')}</div>`]];
 
 // Приборы из симулятора (мост): скорость, высота, курс, ветер. Нет значения: N/A.
 const num = v => typeof v === 'number' && isFinite(v);
@@ -230,7 +231,7 @@ function flight() {
 function plan() {
   const p = st.plan; if (!p) return needPlan();
   const ends = (a, b) => esc([a, b].filter(Boolean).join(' / ') || NA);
-  return [['ph', `<div class="row"><div class="hero"><b class="h2">${esc(p.from.icao)} → ${esc(p.to.icao)}</b><br><span class="mid">${esc([p.flight, p.type, p.reg].filter(Boolean).join(' · '))} · составлен ${p.made ? ago(p.made) : NA}</span></div>${btn('plan', st.busy ? 'Загружаю…' : 'Обновить', 'k')}</div>${st.planErr ? note('red', esc(st.planErr)) : ''}${p.made && !st.demo && Date.now() - p.made > 864e5 ? note('amber', 'План старше суток: погода и веса в нём устарели.') : ''}`],
+  return [['ph', `<div class="row"><div class="hero"><b class="h2">${esc(p.from.icao)} → ${esc(p.to.icao)}</b><br><span class="mid">${esc([p.flight, p.type, p.reg].filter(Boolean).join(' · '))} · составлен ${p.made ? ago(p.made) : NA}</span></div><div class="row">${btn('plan', st.busy ? 'Загружаю…' : 'Обновить', 'k')}${btn('pdrop', 'Сбросить')}</div></div>${st.planErr ? note('red', esc(st.planErr)) : ''}${p.made && !st.demo && Date.now() - p.made > 864e5 ? note('amber', 'План старше суток: погода и веса в нём устарели.') : ''}`],
     ['p1', `<div class="cells">${cell('Расстояние', f0(p.nm), 'NM')}${cell('Время в пути', dur(p.ete))}${cell('Эшелон', p.fl ? 'FL' + Math.round(p.fl / 100) : NA)}${cell('Cost index', esc(p.ci || NA))}</div><div class="cells">${cell('Топливо на борт', tn(p.fuel), 'т')}${cell('ZFW', tn(p.zfw), 'т')}${cell('Взлётный вес', tn(p.tow), 'т')}${cell('Посадочный вес', tn(p.ldw), 'т')}</div>`],
     ['p2', `<div class="cells">${cell('Полоса / SID', ends(p.from.rwy, p.sid))}${cell('Полоса / STAR', ends(p.to.rwy, p.star))}${cell('Запасной', esc(p.alt?.icao || NA))}${cell('Пассажиры', f0(p.pax))}</div>`],
     ['p3', `<div><span class="l">Маршрут</span><p class="n rt">${esc(p.route || NA)}</p></div>`]];
@@ -474,6 +475,7 @@ function setWx(v) {
 }
 const ACT = {
   plan() { if (cfg.sb) loadPlan(); else st.planErr = 'Сначала впиши своё имя в SimBrief.'; }, demo() { const d = demo(); st.planErr = ''; setPlan(d, C.parsePlan(d), true); refreshWx(); },
+  pdrop() { if (st.plan?.made && !st.demo) save('gone', st.plan.made); st.plan = st.raw = null; st.demo = false; st.ed = {}; st.wx = null; st.planErr = ''; trail.length = 0; for (const k of ['plan', 'demo', 'ed']) save(k, null); },
   demo0() { st.plan = st.raw = st.me = null; st.demo = false; st.ed = {}; for (const k of ['plan', 'demo', 'ed']) save(k, null); if (cfg.sb) loadPlan(); }, reset() { st.ed = {}; save('ed', {}); },
   go() { go(); }, atis(b) { st.showAtis = st.showAtis === b.dataset.v ? '' : b.dataset.v; }, wx0() { st.wx = 0; }, wx1() { st.wx = 1; }, wx2() { st.wx = 2; },
   wxgo() { if (st.wxi) st.wx = 'x'; else st.wxBad ||= 'Впиши код ICAO: четыре буквы, например LLBG.'; }, win(b) { st.win = b.dataset.v; st.winA = b.dataset.i; }, winx() { st.win = ''; }, upd() { checkUpdate(true); },
@@ -494,4 +496,4 @@ if (/bench=1/.test(location.search)) setTimeout(() => {
   let i = 0; const a = [], old = st.tab;
   (function f() { const t = performance.now(); st.tab = i % 6; draw(); requestAnimationFrame(() => requestAnimationFrame(() => { a.push(performance.now() - t); if (++i < 120) return f(); a.sort((x, y) => x - y); st.tab = old; draw(); console.log(`switch ms median=${a[60].toFixed(0)} p95=${a[114].toFixed(0)} max=${a[119].toFixed(0)} viewport=${innerWidth}x${innerHeight}`); })); })();
 }, 4000);
-tick(); refreshSim(); if (!KINDLE) checkUpdate(); setInterval(tick, 15000); setInterval(() => { if (!document.hidden) refreshSim(); }, 5000); if (cfg.sb && !st.demo && (!st.plan || Date.now() - st.plan.made > 36e5)) loadPlan();
+tick(); refreshSim(); if (!KINDLE) checkUpdate(); setInterval(tick, 15000); setInterval(() => { if (!document.hidden) refreshSim(); }, 5000); if (cfg.sb && !st.demo && (!st.plan || Date.now() - st.plan.made > 36e5)) loadPlan(false);
