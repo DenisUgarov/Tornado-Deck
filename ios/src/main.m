@@ -1,0 +1,227 @@
+// Tornado Deck для iPad (iOS 12+, проверяется на iPad Air 1, iOS 12.5.8).
+// Оболочка как у Android: показывает только вложенную страницу www/index.html.
+// Страница приходит по своей схеме denfx://app/, поэтому её запросы к /wx/... и /state
+// обслуживает сама программа:
+//   /wx/(metar|taf|airport)?ids=...&format=json  -> https://aviationweather.gov/api/data/... (у сайта нет CORS)
+//   /state -> последние данные симулятора, которые компьютер присылает по USB-кабелю
+//             (программа слушает порт 8778 на самом iPad, компьютер подключается через usbmux).
+#import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+
+static NSString *const kScheme = @"denfx";
+static const int kUsbPort = 8778;
+
+#pragma mark - данные симулятора по USB
+
+@interface DFUsbState : NSObject
++ (instancetype)shared;
+- (NSData *)stateJSON;
+- (void)start;
+@end
+
+@implementation DFUsbState {
+  NSData *_last;
+  NSTimeInterval _at;
+  NSLock *_lock;
+}
++ (instancetype)shared { static DFUsbState *s; static dispatch_once_t o; dispatch_once(&o, ^{ s = [DFUsbState new]; }); return s; }
+- (instancetype)init { if ((self = [super init])) _lock = [NSLock new]; return self; }
+
+- (NSData *)stateJSON {
+  [_lock lock];
+  NSData *d = _last; NSTimeInterval at = _at;
+  [_lock unlock];
+  // Нет свежих данных 10 с: компьютер отключён или мост не запущен.
+  if (!d || [NSDate timeIntervalSinceReferenceDate] - at > 10) return nil;
+  return d;
+}
+
+- (void)store:(NSData *)line {
+  if (line.length < 2 || line.length > 2000000) return;
+  if (![NSJSONSerialization JSONObjectWithData:line options:0 error:nil]) return;   // только корректный JSON
+  [_lock lock]; _last = line; _at = [NSDate timeIntervalSinceReferenceDate]; [_lock unlock];
+}
+
+- (void)start {
+  [NSThread detachNewThreadWithBlock:^{ [self serve]; }];
+}
+
+// Один подключённый компьютер за раз. Строки JSON, разделённые \n.
+- (void)serve {
+  for (int attempt = 0; attempt < 1000000; attempt++) {
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) { sleep(2); continue; }
+    int one = 1; setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a = {0}; a.sin_len = sizeof a; a.sin_family = AF_INET; a.sin_port = htons(kUsbPort);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);   // usbmux приходит на 127.0.0.1, из Wi-Fi порт недоступен
+    if (bind(s, (struct sockaddr *)&a, sizeof a) != 0 || listen(s, 2) != 0) { close(s); sleep(2); continue; }
+    for (;;) {
+      int c = accept(s, NULL, NULL);
+      if (c < 0) break;
+      int nos = 1; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &nos, sizeof nos);
+      struct timeval tv = { 30, 0 }; setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+      NSMutableData *buf = [NSMutableData data];
+      char tmp[65536];
+      for (;;) {
+        ssize_t n = recv(c, tmp, sizeof tmp, 0);
+        if (n <= 0) break;
+        [buf appendBytes:tmp length:(NSUInteger)n];
+        if (buf.length > 4000000) { [buf setLength:0]; continue; }
+        for (;;) {
+          const char *p = buf.bytes; NSUInteger len = buf.length, i = 0;
+          while (i < len && p[i] != '\n') i++;
+          if (i == len) break;
+          @autoreleasepool { [self store:[NSData dataWithBytes:p length:i]]; }
+          [buf replaceBytesInRange:NSMakeRange(0, i + 1) withBytes:NULL length:0];
+        }
+      }
+      close(c);
+    }
+    close(s);
+    sleep(1);
+  }
+}
+@end
+
+#pragma mark - схема denfx://app/
+
+@interface DFScheme : NSObject <WKURLSchemeHandler>
+@end
+
+@implementation DFScheme {
+  NSMutableSet *_stopped;
+}
+- (instancetype)init { if ((self = [super init])) _stopped = [NSMutableSet set]; return self; }
+
+- (void)reply:(id<WKURLSchemeTask>)task code:(NSInteger)code type:(NSString *)type data:(NSData *)data {
+  @synchronized (_stopped) { if ([_stopped containsObject:task]) { [_stopped removeObject:task]; return; } }
+  NSDictionary *h = @{ @"Content-Type": type, @"Cache-Control": @"no-store", @"Access-Control-Allow-Origin": @"*" };
+  NSHTTPURLResponse *r = [[NSHTTPURLResponse alloc] initWithURL:task.request.URL statusCode:code HTTPVersion:@"HTTP/1.1" headerFields:h];
+  @try { [task didReceiveResponse:r]; [task didReceiveData:data ?: [NSData data]]; [task didFinish]; } @catch (NSException *e) {}
+}
+
+- (void)webView:(WKWebView *)w startURLSchemeTask:(id<WKURLSchemeTask>)task {
+  NSURL *u = task.request.URL; NSString *path = u.path.length ? u.path : @"/";
+  if ([path isEqualToString:@"/"] || [path isEqualToString:@"/index.html"]) {
+    NSString *f = [[NSBundle mainBundle] pathForResource:@"index" ofType:@"html" inDirectory:@"www"];
+    [self reply:task code:f ? 200 : 404 type:@"text/html; charset=utf-8" data:f ? [NSData dataWithContentsOfFile:f] : nil];
+    return;
+  }
+  if ([path isEqualToString:@"/dev"]) {   // строка состояния: заряд и связь с компьютером
+    __block NSString *js;
+    void (^read)(void) = ^{
+      UIDevice *d = UIDevice.currentDevice; d.batteryMonitoringEnabled = YES;
+      int bat = d.batteryLevel < 0 ? -1 : (int)lroundf(d.batteryLevel * 100);
+      BOOL chg = d.batteryState == UIDeviceBatteryStateCharging || d.batteryState == UIDeviceBatteryStateFull;
+      js = [NSString stringWithFormat:@"{\"bat\":%d,\"chg\":%@,\"usb\":%@}", bat, chg ? @"true" : @"false", [[DFUsbState shared] stateJSON] ? @"true" : @"false"];
+    };
+    if (NSThread.isMainThread) read(); else dispatch_sync(dispatch_get_main_queue(), read);
+    [self reply:task code:200 type:@"application/json" data:[js dataUsingEncoding:NSUTF8StringEncoding]];
+    return;
+  }
+  if ([path isEqualToString:@"/state"]) {
+    NSData *d = [[DFUsbState shared] stateJSON];
+    [self reply:task code:200 type:@"application/json" data:d ?: [@"{\"sim\":null,\"data\":null,\"error\":\"нет связи с компьютером по USB\"}" dataUsingEncoding:NSUTF8StringEncoding]];
+    return;
+  }
+  NSRegularExpression *wx = [NSRegularExpression regularExpressionWithPattern:@"^/wx/(metar|taf|airport)$" options:0 error:nil];
+  NSTextCheckingResult *m = [wx firstMatchInString:path options:0 range:NSMakeRange(0, path.length)];
+  NSString *q = u.query ?: @"";
+  NSRegularExpression *qre = [NSRegularExpression regularExpressionWithPattern:@"^ids=[A-Z0-9]{4}((,|%2C)[A-Z0-9]{4}){0,5}&format=json$" options:0 error:nil];
+  if (m && [qre firstMatchInString:q options:0 range:NSMakeRange(0, q.length)]) {
+    NSString *kind = [path substringWithRange:[m rangeAtIndex:1]];
+    NSURL *src = [NSURL URLWithString:[NSString stringWithFormat:@"https://aviationweather.gov/api/data/%@?%@", kind, q]];
+    NSMutableURLRequest *rq = [NSMutableURLRequest requestWithURL:src cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
+    [rq setValue:@"DENFlight/0.3" forHTTPHeaderField:@"User-Agent"];
+    [[[NSURLSession sharedSession] dataTaskWithRequest:rq completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+      NSInteger code = [r isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)r).statusCode : 503;
+      dispatch_async(dispatch_get_main_queue(), ^{ [self reply:task code:e ? 503 : code type:@"application/json" data:e ? [@"{}" dataUsingEncoding:NSUTF8StringEncoding] : d]; });
+    }] resume];
+    return;
+  }
+  [self reply:task code:404 type:@"text/plain" data:nil];
+}
+
+- (void)webView:(WKWebView *)w stopURLSchemeTask:(id<WKURLSchemeTask>)task {
+  @synchronized (_stopped) { [_stopped addObject:task]; }
+}
+@end
+
+#pragma mark - экран
+
+@interface DFViewController : UIViewController <WKNavigationDelegate, WKUIDelegate>
+@property (nonatomic, strong) WKWebView *web;
+@end
+
+@implementation DFViewController
+- (void)loadView {
+  WKWebViewConfiguration *c = [WKWebViewConfiguration new];
+  [c setURLSchemeHandler:[DFScheme new] forURLScheme:kScheme];
+  c.applicationNameForUserAgent = @"DENFlight/0.3 iPad";
+  c.allowsInlineMediaPlayback = YES;
+  c.suppressesIncrementalRendering = YES;   // одна отрисовка вместо нескольких: легче для A7
+  self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:c];
+  self.web.navigationDelegate = self; self.web.UIDelegate = self;
+  self.web.opaque = YES; self.web.backgroundColor = UIColor.whiteColor;
+  self.web.scrollView.bounces = NO;
+  self.web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  self.web.allowsLinkPreview = NO;
+  self.view = self.web;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"denfx://app/index.html"]]];
+}
+- (BOOL)prefersStatusBarHidden { return YES; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
+
+// Своя страница открывается внутри, всё остальное (SimBrief, GitHub) — в Safari, только по нажатию.
+- (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))h {
+  NSURL *u = a.request.URL;
+  if ([u.scheme isEqualToString:kScheme]) { h(WKNavigationActionPolicyAllow); return; }
+  if (a.navigationType == WKNavigationTypeLinkActivated) {
+    NSURL *open = nil;
+    if ([u.scheme isEqualToString:@"denflight"]) {
+      NSString *s = u.resourceSpecifier ?: @"";
+      if ([s hasPrefix:@"simbrief?"]) open = [NSURL URLWithString:[@"https://dispatch.simbrief.com/options/custom?" stringByAppendingString:[s substringFromIndex:9]]];
+    } else if ([u.scheme isEqualToString:@"https"]) open = u;
+    if (open) [UIApplication.sharedApplication openURL:open options:@{} completionHandler:nil];
+  }
+  h(WKNavigationActionPolicyCancel);
+}
+// target="_blank"
+- (WKWebView *)webView:(WKWebView *)w createWebViewWithConfiguration:(WKWebViewConfiguration *)c forNavigationAction:(WKNavigationAction *)a windowFeatures:(WKWindowFeatures *)f {
+  NSURL *u = a.request.URL;
+  if ([u.scheme isEqualToString:@"https"]) [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+  return nil;
+}
+// Если WebKit упал (мало памяти), страницу перезагружаем, а не оставляем белый экран.
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)w { [w reload]; }
+@end
+
+#pragma mark - приложение
+
+@interface DFAppDelegate : UIResponder <UIApplicationDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+
+@implementation DFAppDelegate
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)o {
+  [[DFUsbState shared] start];
+  self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  self.window.backgroundColor = UIColor.whiteColor;
+  self.window.rootViewController = [DFViewController new];
+  [self.window makeKeyAndVisible];
+  app.idleTimerDisabled = YES;   // экран не гаснет во время полёта
+  return YES;
+}
+- (void)applicationDidBecomeActive:(UIApplication *)app { app.idleTimerDisabled = YES; }
+@end
+
+int main(int argc, char *argv[]) {
+  @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([DFAppDelegate class])); }
+}

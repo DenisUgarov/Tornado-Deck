@@ -9,3 +9,5 @@ vendor/samples/
 *.apk
 private/
 __pycache__/
+ios/www/
+ios/out/

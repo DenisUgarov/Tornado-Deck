@@ -1,0 +1,30 @@
+name: iPad build
+on:
+  push:
+    branches: [ios]
+    paths: ['ios/**', 'web/src/**', 'web/build.mjs', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode 16 (Xcode 26.4+ ломает запуск на iOS 12)
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
+          echo "Выбран $X"; sudo xcode-select -s "$X"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Страница (вид DEN E-Ink, Safari 12)
+        run: |
+          cd web && npm ci && KINDLE=1 node build.mjs && cd .. && node ios/page.mjs
+      - name: Сборка ipa
+        run: BUILD_NUMBER=${{ github.run_number }} bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tornado-Deck-iPad
+          path: ios/out/Tornado-Deck-iPad.ipa
+          retention-days: 30

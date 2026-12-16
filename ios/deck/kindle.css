@@ -1,0 +1,42 @@
+/* Tornado Deck на Kindle в виде DEN E-Ink: белый фон, чёрные линии, шапка и низ как у наших экранов.
+   Браузер Kindle (Chromium 80) не знает gap во flex: отступы заданы полями. Встраивается сервером в /deck. */
+.t{background:#fff!important;color:#000}
+header{gap:0!important;height:56px;padding:0 20px 0 0;border-bottom:3px solid #000}
+header>*+*{margin-left:16px}
+header h1{font:700 22px P!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+header b#clk{font:700 22px B,P}
+header #fl{white-space:nowrap}
+a.den{display:flex;align-items:center;height:100%;padding:0 8px 0 12px;color:#000;text-decoration:none;font:700 18px P;white-space:nowrap;flex:none}
+a.den svg{width:28px;height:28px;stroke-width:2.2}
+.sbar{display:flex;align-items:center;white-space:nowrap;flex:none}.sbar>*+*{margin-left:12px}
+.sbar .n{font:700 17px B,P}.sbar .mid{font-size:14px}
+.wf{width:24px;height:20px;overflow:visible;fill:none;stroke:#000;stroke-width:2.6;stroke-linecap:round}.wf circle{fill:#000;stroke:none}.wf .off{opacity:.2}
+.bt{position:relative;display:inline-block;width:30px;height:15px;border:2px solid #000;border-radius:3px;margin-right:4px}
+.bt:after{content:"";position:absolute;right:-5px;top:3px;width:3px;height:5px;background:#000}.bt i{display:block;height:100%;background:#000}
+main{gap:0!important}main>*+*{margin-top:14px}main>section{gap:0!important}main>section>*+*{margin-top:12px}
+.row{gap:0!important}.row>*+*{margin-left:14px}
+.cells{gap:0!important}.cells>*+*{margin-left:10px}
+.ac{gap:0!important}.ac>*+*{margin-left:10px}
+.tabs{gap:0!important}.tabs>*+*{margin-left:8px}
+.sgs{gap:0!important}.sgs>*{margin:0 14px 12px 0}
+.wr{gap:0!important}.wr>*+*{margin-left:30px}
+.wx,.at,.wb,.ws{gap:0!important}.wx>*+*{margin-top:12px}.at>*+*{margin-top:8px}.wb>*+*{margin-top:12px}.ws>*+*{margin-top:10px}
+.wt{gap:0!important}.wt>*+*{margin-left:12px}
+.grid a{gap:0!important}.grid a>*+*{margin-top:6px}
+nav{height:68px;border-top:3px solid #000;background:#fff!important;padding:0!important;gap:0!important}
+nav button,nav button:first-child{border-left:1px solid #999;border-radius:0;color:#000;font:700 15px P}nav button:first-child{border-left:0}
+nav button span{display:flex;flex-direction:column;align-items:center;justify-content:center}nav button span>*+*{margin-top:3px}
+nav svg{width:26px;height:26px;stroke:currentColor}
+nav button.on,nav button.on:first-child{background:#000;color:#fff;box-shadow:none}
+.btn{border:2px solid #000;border-radius:0;background:none;color:#000}.btn.k{background:#000;color:#fff}
+.w{background:rgba(0,0,0,.35)}.wb{border:3px solid #000;border-radius:0}
+.bth{width:15px;height:20px;fill:none;stroke:#000;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;overflow:visible}.bth circle{fill:#000;stroke:none}
+#kst{display:flex;align-items:center}#kst:empty{display:none}#kst>*+*{margin-left:12px}#kst>.chg{margin-left:2px}#kst>.chg+b{margin-left:3px}.chg{width:9px;height:15px;fill:#000;stroke:none;flex:none}
+html.r90,html.r180,html.r270{overflow:hidden;height:100%}html.r90 body,html.r180 body,html.r270 body{position:fixed;top:0;left:0;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;transform-origin:0 0}html.r90 body,html.r270 body{width:100vh;height:100vw}html.r180 body{width:100vw;height:100vh}html.r90 body{transform:translateX(100vw) rotate(90deg)}html.r270 body{transform:translateY(100vh) rotate(-90deg)}html.r180 body{transform:translate(100vw,100vh) rotate(180deg)}
+#rot{display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:-8px 0}#rot svg{width:24px;height:24px;fill:none;stroke:#000;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+a.sb{display:flex;align-items:center;padding:6px 3px;margin:-6px 0;color:inherit;text-decoration:none}a.sb>.chg{margin-left:2px}a.sb>.chg+b{margin-left:3px}a.sb>.bt+b{margin-left:4px}
+.sbar>*+*{margin-left:6px}#kst>*+*{margin-left:6px}#rot{width:30px}a.sb{padding:6px 2px}.sbar .n{color:#000}
+#clk{font-size:19px;margin-left:8px}header h1{font-size:20px!important}
+header>span:empty,header>.demo:empty{margin:0!important;padding:0!important}header h1{margin-left:4px!important}header>.sbar{margin-left:8px!important}
+#clk{font-size:18px}header h1{font-size:19px!important}
+header #clk{font-size:18px!important;margin-left:6px!important}

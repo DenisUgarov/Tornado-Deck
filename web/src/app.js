@@ -43,7 +43,8 @@ function setPlan(raw, p, isDemo) {
   st.raw = small; st.plan = p; st.demo = isDemo; save('demo', isDemo); if (text?.tlr_section) small.text = { tlr_section: text.tlr_section }; save('plan', small);
 }
 // ---------- симулятор ----------
-const APK = /DENFlight/.test(navigator.userAgent), HTTP = /^http/.test(location.protocol), BRIDGE = APK ? 'https://bridge.denflight/state' : HTTP ? '/state' : '';
+// IOS: программа для iPad (ios/), страница приходит по своей схеме denfx://app, погоду и данные симулятора (по USB) отдаёт сама программа по тем же адресам, что сервер.
+const IOS = location.protocol === 'denfx:', APK = /DENFlight/.test(navigator.userAgent), HTTP = IOS || /^http/.test(location.protocol), BRIDGE = APK && !IOS ? 'https://bridge.denflight/state' : HTTP ? '/state' : '';
 let simBusy = false, simFail = 0;
 async function refreshSim() {
   if (!BRIDGE || simBusy) return; simBusy = true; const old = JSON.stringify([st.sim, st.simErr]);

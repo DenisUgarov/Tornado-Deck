@@ -153,6 +153,53 @@ def usb():
         time.sleep(30)
 
 
+IPAD_PORT, MUX = 8778, ("127.0.0.1", 27015)      # программа на iPad слушает 8778; usbmux — служба Apple Mobile Device
+
+
+def _mux(sock, tag, msg):
+    """Запрос к службе Apple Mobile Device (протокол plist). Имя клиента не qt4i-usbmuxd: на такое служба 19.x не отвечает."""
+    import plistlib
+    body = plistlib.dumps({"ClientVersionString": "tornado-deck-bridge", "ProgName": "tornado-deck", "kLibUSBMuxVersion": 3, **msg})
+    sock.sendall(struct.pack("<IIII", 16 + len(body), 1, 8, tag) + body)
+    head = b""
+    while len(head) < 16:
+        c = sock.recv(16 - len(head))
+        if not c: raise ConnectionError("usbmux закрыл соединение")
+        head += c
+    n = struct.unpack("<IIII", head)[0] - 16; data = b""
+    while len(data) < n:
+        c = sock.recv(n - len(data))
+        if not c: raise ConnectionError("usbmux закрыл соединение")
+        data += c
+    return plistlib.loads(data)
+
+
+def ipad():
+    """iPad по кабелю: передаём данные симулятора в программу Tornado Deck на iPad (раз в 2 с). Без службы Apple просто ждём."""
+    import socket
+    links = {}                                                       # DeviceID -> сокет
+    while True:
+        try:
+            with socket.create_connection(MUX, timeout=5) as s:
+                devs = [d for d in _mux(s, 1, {"MessageType": "ListDevices"}).get("DeviceList", []) if d.get("Properties", {}).get("ConnectionType") == "USB"]
+            ids = {d["DeviceID"] for d in devs}
+            for i in list(links):
+                if i not in ids: links.pop(i).close()
+            for i in ids - set(links):
+                c = socket.create_connection(MUX, timeout=5)
+                r = _mux(c, 1, {"MessageType": "Connect", "DeviceID": i, "PortNumber": socket.htons(IPAD_PORT)})
+                if r.get("Number") == 0: links[i] = c
+                else: c.close()                                      # программа на iPad не открыта: попробуем позже
+            line = (json.dumps(state, ensure_ascii=False) + "\n").encode()
+            for i, c in list(links.items()):
+                try: c.sendall(line)
+                except OSError: links.pop(i).close()
+        except (OSError, ValueError, KeyError):
+            for c in links.values(): c.close()
+            links.clear(); time.sleep(8)
+        time.sleep(2)
+
+
 class H(BaseHTTPRequestHandler):
     # Соединение закрывает клиент: когда это делал сервер, на одном компьютере обрывался каждый четвёртый локальный ответ.
     protocol_version = "HTTP/1.1"; timeout = 30
@@ -188,7 +235,7 @@ if __name__ == "__main__":
     fake = sys.argv[sys.argv.index("--fake") + 1] if "--fake" in sys.argv else None
     try: srv = Server(("127.0.0.1", PORT), H)
     except OSError: sys.exit("Мост уже запущен.")
-    threading.Thread(target=watch, args=(fake,), daemon=True).start(); threading.Thread(target=usb, daemon=True).start()
+    threading.Thread(target=watch, args=(fake,), daemon=True).start(); threading.Thread(target=usb, daemon=True).start(); threading.Thread(target=ipad, daemon=True).start()
     print(f"Мост Tornado Deck работает. На компьютере: http://127.0.0.1:{PORT}\nПланшет подключи кабелем. Закрыть мост: закрой это окно.", flush=True)
     last = None
     threading.Thread(target=srv.serve_forever, daemon=True).start()
