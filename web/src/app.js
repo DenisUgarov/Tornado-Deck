@@ -351,8 +351,14 @@ function rose(m) {
   return o + `<text x="110" y="120" font-size="32" text-anchor="middle">${f0(m.wspd)}</text><text x="110" y="138" font-size="13" text-anchor="middle" class="pl">УЗЛОВ</text></svg>`;
 }
 let homeAp = null;
+/** План «в деле»: идёт полёт, или до вылета по плану меньше 12 ч, или с посадки прошло меньше 3 ч. Старый план SimBrief погоду не загромождает. */
+function planOn() {
+  const p = st.plan; if (!p) return false;
+  const me = position(); if (me && Number.isFinite(me.lat) && (me.sim ? !st.sim.ground : me.gs > 40)) return true;
+  if (!p.off) return true; const n = Date.now(); return n > p.off - 12 * 36e5 && n < (p.on || p.off) + 3 * 36e5;
+}
 const wxTabs = () => {
-  const p = st.plan, L = p ? [['Вылет', p.from], ['Прибытие', p.to], ['Запасной', p.alt]].filter(x => x[1]?.icao) : depIcao() ? [['Аэропорт', { icao: depIcao() }]] : [], h = HOME();
+  const p = planOn() ? st.plan : null, L = p ? [['Вылет', p.from], ['Прибытие', p.to], ['Запасной', p.alt]].filter(x => x[1]?.icao) : depIcao() ? [['Аэропорт', { icao: depIcao() }]] : [], h = HOME();
   if (!h || L.some(x => x[1].icao === h)) return L;
   if (homeAp?.icao !== h) homeAp = { icao: h }; return [['Я здесь', homeAp], ...L];
 };
@@ -387,8 +393,8 @@ window.dfBack = () => { if (!st.win) return false; st.win = ''; draw(); return t
 function weather() {
   const p = st.plan, L = wxTabs(), ap = wxPlace(L), ask = ['wq', `<div class="row fld"><input class="in" data-w="1" value="${esc(st.wx === 'x' || !L.length ? st.wxi : '')}" placeholder="Другой аэропорт, код ICAO" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false">${btn('wxgo', 'Показать')}</div>${st.wxBad ? note('amber', esc(st.wxBad)) : ''}`]; if (!ap) return [ask, ...needPlan()];
   const m = st.metar[ap.icao], out = [];
-  if (L.length) out.push(['wb', `<div class="row tabs">${L.map(([t, a], i) => `<button class="btn ${a === ap ? 'k' : ''}" data-a="wx${i}">${t} ${esc(a.icao)}</button>`).join('')}</div>`]);
   out.push(ask);
+  if (planOn() && L.length > 1) out.push(['wb', `<div class="row tabs">${L.map(([t, a], i) => `<button class="btn ${a === ap ? 'k' : ''}" data-a="wx${i}">${t} ${esc(a.icao)}</button>`).join('')}</div>`]);
   if (!m) { out.push(['wh', `<p class="mid big">${st.wxErr ? esc(st.wxErr) : st.wxOk[ap.icao] ? `Для ${esc(ap.icao)} сводки METAR нет. Проверь код или возьми соседний аэропорт.` : 'Загружаю погоду…'}</p>`], atisBlock(ap)); return out; }
   out.push(['wh', `<div class="row"><div><b class="nm">${esc(ap.icao)}${ap.name ? ' · ' + esc(ap.name) : ''}</b><br><span class="mid">сводка ${hm(m.at)} UTC, ${ago(m.at)}</span></div><b class="n cat ${/IFR/.test(m.cat || '') ? 'am' : ''}">${esc(m.cat || NA)}</b></div>${st.wxErr ? note('amber', esc(st.wxErr)) : ''}${Date.now() - m.at > 2 * 36e5 ? note('amber', 'Сводка старше двух часов.') : ''}`]);
   const rw = (ap === p?.from && p.tlr?.rwys.length ? p.tlr.rwys : ap === p?.to && p.ldg.length ? p.ldg : st.rwy[ap.icao]) || [], best = C.bestRunway(rw, m);
@@ -449,7 +455,7 @@ function fill(main, name, blocks) {
 const night = () => { const h = new Date().getHours(); return cfg.theme === 'night' || (cfg.theme === 'auto' && (h >= 19 || h < 7)); };
 function draw() {
   const w = wide(); $('#t').className = 't' + (night() ? ' night' : '') + (cfg.skin === 'old' ? ' old' : ''); $('#skin').disabled = cfg.skin === 'old'; document.body.style.background = night() ? '#000' : '#fff';
-  $('#h').textContent = st.tab === 2 ? 'Взлёт и посадка' : TABS[st.tab][0]; $('#demo').hidden = !st.demo; { const n = new Date(), o = n.getTimezoneOffset() === 0 && typeof window.__TZO === 'number' ? new Date(n.getTime() + window.__TZO * 6e4).toISOString().slice(11, 16) : null, lt = o || String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'), u = n.toISOString().slice(11, 16); $('#clk').textContent = u + ' UTC' + (lt !== u ? ' / ' + lt : ''); $('#clk').title = 'UTC / местное время'; } $('#fl').textContent = st.plan && st.tab ? `${st.plan.from.icao} → ${st.plan.to.icao}` : '';
+  $('#h').textContent = st.tab === 2 ? 'Взлёт и посадка' : TABS[st.tab][0]; $('#demo').hidden = !st.demo; { const n = new Date(), o = n.getTimezoneOffset() === 0 && typeof window.__TZO === 'number' ? new Date(n.getTime() + window.__TZO * 6e4).toISOString().slice(11, 16) : null, lt = o || String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'), u = n.toISOString().slice(11, 16); $('#clk').textContent = u + ' UTC' + (lt !== u ? ' / ' + lt : ''); $('#clk').title = 'UTC / местное время'; } $('#fl').textContent = st.plan && st.tab && planOn() ? `${st.plan.from.icao} → ${st.plan.to.icao}` : '';
   $('#m2').hidden = !w; if (w) { const i = st.tab || 2; fill($('#m1'), 'L0', flight()); fill($('#m2'), 'R' + i, TABS[i][1]()); } else fill($('#m1'), 'T' + st.tab, TABS[st.tab][1]());
   document.querySelectorAll('nav button').forEach(b => { b.classList.toggle('on', +b.dataset.t === st.tab); b.classList.toggle('dot', b.dataset.t === '5' && !!up.found); }); drawWin();
 }
