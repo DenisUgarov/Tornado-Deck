@@ -449,7 +449,7 @@ function fill(main, name, blocks) {
 const night = () => { const h = new Date().getHours(); return cfg.theme === 'night' || (cfg.theme === 'auto' && (h >= 19 || h < 7)); };
 function draw() {
   const w = wide(); $('#t').className = 't' + (night() ? ' night' : '') + (cfg.skin === 'old' ? ' old' : ''); $('#skin').disabled = cfg.skin === 'old'; document.body.style.background = night() ? '#000' : '#fff';
-  $('#h').textContent = st.tab === 2 ? 'Взлёт и посадка' : TABS[st.tab][0]; $('#demo').hidden = !st.demo; $('#clk').textContent = new Date().toISOString().slice(11, 16) + ' UTC'; $('#fl').textContent = st.plan && st.tab ? `${st.plan.from.icao} → ${st.plan.to.icao}` : '';
+  $('#h').textContent = st.tab === 2 ? 'Взлёт и посадка' : TABS[st.tab][0]; $('#demo').hidden = !st.demo; { const n = new Date(), o = n.getTimezoneOffset() === 0 && typeof window.__TZO === 'number' ? new Date(n.getTime() + window.__TZO * 6e4).toISOString().slice(11, 16) : null, lt = o || String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'), u = n.toISOString().slice(11, 16); $('#clk').textContent = u + ' UTC' + (lt !== u ? ' / ' + lt : ''); $('#clk').title = 'UTC / местное время'; } $('#fl').textContent = st.plan && st.tab ? `${st.plan.from.icao} → ${st.plan.to.icao}` : '';
   $('#m2').hidden = !w; if (w) { const i = st.tab || 2; fill($('#m1'), 'L0', flight()); fill($('#m2'), 'R' + i, TABS[i][1]()); } else fill($('#m1'), 'T' + st.tab, TABS[st.tab][1]());
   document.querySelectorAll('nav button').forEach(b => { b.classList.toggle('on', +b.dataset.t === st.tab); b.classList.toggle('dot', b.dataset.t === '5' && !!up.found); }); drawWin();
 }
