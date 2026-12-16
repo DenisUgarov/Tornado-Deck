@@ -20,3 +20,8 @@ near(C.nm({ lat: 32.0, lon: 34.88 }, { lat: 37.94, lon: 23.94 }), 648, 8); asser
 assert.equal(C.findMe({ pilots: [{ cid: 7, callsign: 'ISR1', latitude: 1, longitude: 2, altitude: 300, groundspeed: 0, last_updated: '2026-12-14T00:00:00Z' }] }, 'VATSIM', '7', null).gs, 0); assert.equal(C.findMe({ pilots: [] }, 'VATSIM', '', 'X'), null);
 assert.equal(C.parseMetar({ rawOb: 'METAR LLBG 140020Z 19010KT 9999 SCT050 15/04 Q1016 RMK SCT080 RERA', wspd: 10, wdir: 190 }).wet, true);
 console.log('core: OK');
+// TOC/TOD и путь вдоль маршрута
+{ const path = [[32, 34], [32, 35], [33, 35]], a = C.along(path, { lat: 32.05, lon: 34.5 });
+  near(a.nm, C.nm({ lat: 32, lon: 34 }, { lat: 32, lon: 34.5 }), 1); assert.ok(a.off > 2.5 && a.off < 3.5); near(a.total, C.nm({ lat: 32, lon: 34 }, { lat: 32, lon: 35 }) + 60, 1);
+  const p = C.parsePlan({ origin: { icao_code: 'AAAA', pos_lat: '32', pos_long: '34' }, destination: { icao_code: 'BBBB', pos_lat: '33', pos_long: '35' }, navlog: { fix: [{ ident: 'X', distance: '20', pos_lat: '32', pos_long: '34.4' }, { ident: 'TOC', distance: '15', pos_lat: '32', pos_long: '34.7', altitude_feet: '34000' }, { ident: 'TOD', distance: '40', pos_lat: '32.6', pos_long: '35' }] } });
+  assert.deepEqual([p.toc.nm, p.toc.alt, p.tod.nm], [35, 34000, 75]); assert.equal(p.path.length, 5); console.log('OK  TOC/TOD'); }

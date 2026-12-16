@@ -7,6 +7,28 @@ const unix = v => { if (!v) return null; const n = Number(v); const t = Number.i
 const secs = v => { if (v === null || v === undefined || v === '') return null; if (/^\d+:\d\d(:\d\d)?$/.test(v)) { const p = v.split(':').map(Number); return p[0] * 3600 + p[1] * 60 + (p[2] || 0); } return num(v); };
 
 /** Ответ SimBrief (json=v2 или v1) -> план в килограммах, метрах и гектопаскалях. */
+/** Top of Climb и Top of Descent из навлога SimBrief: место и сколько миль от вылета по маршруту. */
+function tops(fx) {
+  const out = { toc: null, tod: null }; let nm = 0;
+  for (const f of fx) {
+    nm += num(f.distance) || 0; const id = str(f.ident);
+    if ((id === 'TOC' || id === 'TOD') && num(f.pos_lat) !== null) out[id.toLowerCase()] = { lat: num(f.pos_lat), lon: num(f.pos_long), nm, alt: num(f.altitude_feet), t: num(f.time_total) };
+  }
+  return out;
+}
+/** Сколько миль от вылета по маршруту до точки me: проекция на ближайший участок пути. */
+export function along(path, me) {
+  if (!path || path.length < 2 || !me || typeof me.lat !== 'number') return null;
+  const k = Math.cos(me.lat * Math.PI / 180); let best = Infinity, at = null, cum = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = { lat: path[i][0], lon: path[i][1] }, b = { lat: path[i + 1][0], lon: path[i + 1][1] }, len = nm(a, b);
+    const ax = (b.lon - a.lon) * k, ay = b.lat - a.lat, px = (me.lon - a.lon) * k, py = me.lat - a.lat, L = ax * ax + ay * ay;
+    const t = L ? Math.max(0, Math.min(1, (px * ax + py * ay) / L)) : 0, q = { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t }, d = nm(me, q);
+    if (d < best) { best = d; at = cum + len * t; }
+    cum += len;
+  }
+  return { nm: at, off: best, total: cum };
+}
 export function parsePlan(d) {
   if (!d || !d.origin || !d.destination) throw new Error('в ответе SimBrief нет плана полёта');
   const k = /^lb/i.test(d.params?.units || '') ? LB : 1, kg = v => { const n = num(v); return n === null ? null : n * k; };
@@ -26,6 +48,7 @@ export function parsePlan(d) {
     tlr: t ? { cond: c ? { rwy: str(c.planned_runway), tow: kg(c.planned_weight), wdir: num(c.wind_direction), wspd: num(c.wind_speed), oat: num(c.temperature), qnh: num(c.altimeter) && num(c.altimeter) * INHG, surface: str(c.surface_condition) } : null, rwys: arr(t.runway).map(rw) } : null,
     ldg: l ? arr(l.runway).map(rw) : [], ldgCond: l?.conditions ? { rwy: str(l.conditions.planned_runway), kg: kg(l.conditions.planned_weight), oat: num(l.conditions.temperature), qnh: num(l.conditions.altimeter) && num(l.conditions.altimeter) * INHG } : null,
     path: [ap(d.origin), ...arr(d.navlog?.fix).map(x => ({ lat: num(x.pos_lat), lon: num(x.pos_long) })), ap(d.destination)].filter(x => x && x.lat !== null && x.lon !== null).map(x => [x.lat, x.lon]),
+    ...tops(arr(d.navlog?.fix)),
     ldgT: parseLandingTable(str(d.text?.tlr_section), num(l?.conditions?.planned_weight), k),
   };
 }

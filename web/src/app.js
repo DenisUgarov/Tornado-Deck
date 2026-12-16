@@ -38,7 +38,7 @@ async function loadPlan() {
 }
 function setPlan(raw, p, isDemo) {
   if (p.made !== st.plan?.made || isDemo !== st.demo) { st.ed = {}; save('ed', {}); st.wx = null; }
-  const { navlog, text, ...small } = raw; if (navlog?.fix) small.navlog = { fix: [].concat(navlog.fix).map(f => ({ pos_lat: f.pos_lat, pos_long: f.pos_long })) };   // точки маршрута нужны для зон
+  const { navlog, text, ...small } = raw; if (navlog?.fix) small.navlog = { fix: [].concat(navlog.fix).map(f => ({ ident: f.ident, pos_lat: f.pos_lat, pos_long: f.pos_long, distance: f.distance, altitude_feet: f.altitude_feet, time_total: f.time_total })) };   // точки маршрута нужны для зон
   st.raw = small; st.plan = p; st.demo = isDemo; save('demo', isDemo); if (text?.tlr_section) small.text = { tlr_section: text.tlr_section }; save('plan', small);
 }
 // ---------- симулятор ----------
@@ -163,18 +163,39 @@ function zone() {
   return [['fz', `<div class="zn"><div class="zr"><div><span class="l">Зона сейчас, ${esc(cfg.net)}</span><br>${zname(z.cur)}</div><div class="side">${atc(z.zs)}</div></div>${nx}</div>`]];
 }
 
+/** Top of Climb и Top of Descent: по плану SimBrief (точки навлога) и по телеметрии (вертикальная, правило 3:1). */
+function tops(p, me, A) {
+  const s = st.sim, pos = A ? A.nm : null, total = A ? A.total : p.nm, gs = me && me.gs > 40 ? me.gs : null, fl = p.toc?.alt || p.fl;
+  const left = t => t && pos !== null ? t.nm - pos : null;
+  const r = { toc: left(p.toc), tod: left(p.tod), fl, gs, rest: pos !== null ? total - pos : null };
+  if (me && s && num(s.vs) && s.vs > 300 && fl && me.alt < fl - 200 && gs) r.tocTel = (fl - me.alt) / s.vs * gs / 60;          // долетим до эшелона при этой вертикальной
+  if (me && r.rest !== null && me.alt > 3000) r.todTel = r.rest - (me.alt - (p.to.elev || 0)) / 1000 * 3;                       // 3 NM на 1000 футов до аэродрома
+  if (me && r.rest !== null && ((s && num(s.vs) && s.vs < -300) || (r.tod !== null && r.tod <= 0))) r.prof = me.alt - ((p.to.elev || 0) + r.rest / 3 * 1000);   // на снижении: выше (+) или ниже (−) профиля 3:1
+  r.climb = r.toc !== null ? r.toc > 0 && (!me || me.alt < (fl || 1e9) - 300) : false;
+  return r;
+}
+const nmMin = (d, gs) => d === null || d === undefined ? NA : d <= 0 ? 'пройдена' : f0(d) + (gs && d < 300 ? ` <small>NM · ${f0(d / gs * 60)} мин</small>` : ' <small>NM</small>');
 function flight() {
   const p = st.plan, me = position(); if (!p) return [...instr(), ...zone(), ...needPlan()];
-  const out = [], here = me && me.lat !== null && me.lon !== null, far = here ? C.nm(me, p.to) : null, done = here ? C.nm(p.from, me) : 0, total = p.nm || C.nm(p.from, p.to), moving = here && me.gs > 40;
-  const eta = moving ? Date.now() + far / me.gs * 36e5 : p.on, tod = moving && me.alt > 10000 ? far - (me.alt - (p.to.elev || 0)) / 1000 * 3 : null, left = p.off ? Math.round((p.off - Date.now()) / 6e4) : null;
-  const hero = tod !== null && tod > 0 ? ['До начала снижения', f0(tod), `NM · ${f0(tod / me.gs * 60)} мин`] : moving ? [`До ${esc(p.to.icao)} по прямой`, f0(far), 'NM'] : left !== null && left >= 0 && left < 1440 ? ['До взлёта по плану', left < 100 ? left : dur(left * 60), left < 100 ? 'мин' : 'ч'] : ['Взлёт по плану', hm(p.off), 'UTC'];
+  const out = [], here = me && me.lat !== null && me.lon !== null, far = here ? C.nm(me, p.to) : null, total = p.nm || C.nm(p.from, p.to), moving = here && me.gs > 40;
+  const A0 = here ? C.along(p.path, me) : null, A = A0 && A0.off < 150 ? A0 : null, T = tops(p, here ? me : null, A);   // дальше 150 NM от маршрута: не на этом маршруте
+  const rest = A ? T.rest : far, eta = moving ? Date.now() + rest / me.gs * 36e5 : p.on, left = p.off ? Math.round((p.off - Date.now()) / 6e4) : null;
+  const todOld = !p.tod && moving && me.alt > 10000 ? far - (me.alt - (p.to.elev || 0)) / 1000 * 3 : null;
+  const hero = moving && T.climb ? ['До Top of Climb', f0(T.toc), `NM · ${f0(T.toc / me.gs * 60)} мин`]
+    : moving && T.tod !== null && T.tod > 0 ? ['До Top of Descent', f0(T.tod), `NM · ${f0(T.tod / me.gs * 60)} мин`]
+    : todOld !== null && todOld > 0 ? ['До начала снижения', f0(todOld), `NM · ${f0(todOld / me.gs * 60)} мин`]
+    : moving ? [`До ${esc(p.to.icao)}${A ? ' по маршруту' : ' по прямой'}`, f0(rest), 'NM']
+    : left !== null && left >= 0 && left < 1440 ? ['До взлёта по плану', left < 100 ? left : dur(left * 60), left < 100 ? 'мин' : 'ч'] : ['Взлёт по плану', hm(p.off), 'UTC'];
   out.push(['fh', `<div class="row"><div class="hero"><span class="l">${hero[0]}</span><br><b>${hero[1]}</b> <small>${hero[2]}</small></div><div class="side hero"><span class="l">Посадка в ${esc(p.to.icao)}</span><br><b>${hm(eta)}</b> <small>UTC</small><br><span class="mid">${moving ? 'по текущей скорости' : 'по плану'}</span></div></div>`]);
-  const x = 10 + 900 * (moving ? done / (done + far) : 0);
-  out.push(['fr', `<svg class="route" viewBox="0 0 957 84" width="100%"><path d="M10 42H${x.toFixed(0)}" stroke-width="5"/><path d="M${x.toFixed(0)} 42H947" stroke-width="2" stroke-dasharray="2 8"/><circle cx="10" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><circle cx="947" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><path d="M${(x + 18).toFixed(0)} 42l-28-14 7 14-7 14z" fill="var(--ink)"/><text x="4" y="80" font-size="16">${esc(p.from.icao)}</text><text x="953" y="80" font-size="16" text-anchor="end">${esc(p.to.icao)}</text></svg>`]);
+  const span = A ? A.total : total, fx = d => (10 + 937 * Math.max(0, Math.min(1, d / span))).toFixed(0);
+  const x = +(A ? fx(A.nm) : 10 + 900 * (moving ? C.nm(p.from, me) / (C.nm(p.from, me) + far) : 0));
+  const mark = (t, name) => t ? `<path d="M${fx(t.nm)} 30v24" stroke-width="3"/><text x="${fx(t.nm)}" y="20" font-size="15" text-anchor="middle" font-weight="700">${name}</text>` : '';
+  out.push(['fr', `<svg class="route" viewBox="0 0 957 84" width="100%"><path d="M10 42H${x.toFixed(0)}" stroke-width="5"/><path d="M${x.toFixed(0)} 42H947" stroke-width="2" stroke-dasharray="2 8"/>${mark(p.toc, 'TOC')}${mark(p.tod, 'TOD')}<circle cx="10" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><circle cx="947" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><path d="M${(x + 18).toFixed(0)} 42l-28-14 7 14-7 14z" fill="var(--ink)"/><text x="4" y="80" font-size="16">${esc(p.from.icao)}</text><text x="953" y="80" font-size="16" text-anchor="end">${esc(p.to.icao)}</text></svg>`]);
+  if (p.toc || p.tod) out.push(['ft', `<div class="cells">${cell('TOC по плану', A ? nmMin(T.toc, T.gs) : p.toc ? f0(p.toc.nm) + ' <small>NM от ' + esc(p.from.icao) + '</small>' : NA)}${cell('TOC по набору', T.tocTel ? nmMin(T.tocTel, T.gs) : T.climb || !A ? NA : 'пройдена')}${cell('TOD по плану', A ? nmMin(T.tod, T.gs) : p.tod ? f0(span - p.tod.nm) + ' <small>NM до ' + esc(p.to.icao) + '</small>' : NA)}${T.prof !== undefined ? cell('Профиль 3:1', Math.abs(T.prof) < 500 ? 'в норме' : (T.prof > 0 ? 'выше ' : 'ниже ') + f0(Math.abs(Math.round(T.prof / 100) * 100)), Math.abs(T.prof) < 500 ? '' : 'ft') : cell('TOD по 3:1', T.todTel !== undefined ? nmMin(T.todTel, T.gs) : NA)}</div>`]);
   out.push(...zone(), ...instr());
-  out.push(['fc', here ? `<div class="cells">${cell('Высота', f0(me.alt), 'ft')}${cell('Путевая', f0(me.gs), 'kt')}${cell('Осталось по прямой', f0(far), 'NM')}${cell('Данные от', hm(me.at), 'UTC')}</div>` : `<div class="cells">${cell('Рейс', esc(p.flight || NA))}${cell('Эшелон', p.fl ? 'FL' + Math.round(p.fl / 100) : NA)}${cell('Расстояние', f0(total), 'NM')}${cell('В пути', dur(p.ete))}</div>`]);
+  out.push(['fc', here ? `<div class="cells">${cell('Высота', f0(me.alt), 'ft')}${cell('Путевая', f0(me.gs), 'kt')}${cell(A ? 'Осталось по маршруту' : 'Осталось по прямой', f0(rest), 'NM')}${cell('Данные от', hm(me.at), 'UTC')}</div>` : `<div class="cells">${cell('Рейс', esc(p.flight || NA))}${cell('Эшелон', p.fl ? 'FL' + Math.round(p.fl / 100) : NA)}${cell('Расстояние', f0(total), 'NM')}${cell('В пути', dur(p.ete))}</div>`]);
   out.push(['fv', `<div class="cells">${cell('Полоса вылета', esc(p.from.rwy || NA))}${cell('SID', esc(p.sid || NA))}${cell('STAR', esc(p.star || NA))}${cell('Полоса прибытия', esc(p.to.rwy || NA))}</div>`]);
-  out.push(['fn', `<p class="mid">${here ? `${me.sim ? (st.sim.fake ? 'Проверка моста, не симулятор' : 'Позиция из симулятора') : `Позиция из сети ${cfg.net}`}, ${esc(me.cs)}. Начало снижения: правило 3 NM на 1000 футов.` : `Высота, скорость и остаток пути появятся, когда на компьютере запущены симулятор и мост Tornado Deck. Если летаешь в ${cfg.net}, хватит и сети.`}</p>`]);
+  out.push(['fn', `<p class="mid">${here ? `${me.sim ? (st.sim.fake ? 'Проверка моста, не симулятор' : 'Позиция из симулятора') : `Позиция из сети ${cfg.net}`}, ${esc(me.cs)}. TOC и TOD по плану: точки из навлога SimBrief. По набору: при нынешней вертикальной скорости. По 3:1: 3 NM на каждые 1000 футов до аэродрома; на снижении видно, выше или ниже ты этого профиля.` : `Высота, скорость и остаток пути появятся, когда на компьютере запущены симулятор и мост Tornado Deck. Если летаешь в ${cfg.net}, хватит и сети.`}</p>`]);
   return out;
 }
 function plan() {
