@@ -174,6 +174,16 @@ def _mux(sock, tag, msg):
     return plistlib.loads(data)
 
 
+def hints():
+    """Имя SimBrief и свой аэропорт для первого запуска программы на iPad: из настроек DEN E-Ink (соседний проект), если есть.
+    В репозиторий не попадают: читаются с этого компьютера. Программа берёт их, только если у неё своих ещё нет."""
+    try:
+        s = json.loads((HERE.parents[1] / "DEN-EINK-CONTROL-CENTER/config/settings.json").read_text(encoding="utf-8"))
+        return {"sb": str(s.get("simbrief_id") or ""), "home": str((s.get("airports") or [""])[0] or "")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 def ipad():
     """iPad по кабелю: передаём данные симулятора в программу Tornado Deck на iPad (раз в 2 с). Без службы Apple просто ждём."""
     import socket
@@ -190,7 +200,7 @@ def ipad():
                 r = _mux(c, 1, {"MessageType": "Connect", "DeviceID": i, "PortNumber": socket.htons(IPAD_PORT)})
                 if r.get("Number") == 0: links[i] = c
                 else: c.close()                                      # программа на iPad не открыта: попробуем позже
-            line = (json.dumps(state, ensure_ascii=False) + "\n").encode()
+            line = (json.dumps({**state, "cfg": hints()}, ensure_ascii=False) + "\n").encode()
             for i, c in list(links.items()):
                 try: c.sendall(line)
                 except OSError: links.pop(i).close()

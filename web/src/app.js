@@ -48,7 +48,10 @@ const IOS = location.protocol === 'denfx:', APK = /DENFlight/.test(navigator.use
 let simBusy = false, simFail = 0;
 async function refreshSim() {
   if (!BRIDGE || simBusy) return; simBusy = true; const old = JSON.stringify([st.sim, st.simErr]);
-  try { const s = await get(BRIDGE, 4000), live = s.data && Date.now() / 1000 - s.at < 15; st.sim = live ? { ...s.data, sim: s.sim, fake: s.fake, at: s.at * 1000 } : null; st.simErr = live ? '' : s.error || 'данные устарели'; simFail = 0; } catch { if (++simFail < 2 && st.sim) { simBusy = false; return; } st.sim = null; st.simErr = 'мост на компьютере не запущен'; }
+  try { const s = await get(BRIDGE, 4000);
+    // Мост может подсказать имя SimBrief и свой аэропорт (из настроек компьютера): только если в программе они ещё не вписаны.
+    if (s.cfg && typeof s.cfg === 'object') { if (s.cfg.home && !cfg.home) setCfg('home', String(s.cfg.home)); if (s.cfg.sb && !cfg.sb) { setCfg('sb', String(s.cfg.sb)); if (!st.plan) loadPlan(false); } }
+    const live =s.data && Date.now() / 1000 - s.at < 15; st.sim = live ? { ...s.data, sim: s.sim, fake: s.fake, at: s.at * 1000 } : null; st.simErr = live ? '' : s.error || 'данные устарели'; simFail = 0; } catch { if (++simFail < 2 && st.sim) { simBusy = false; return; } st.sim = null; st.simErr = 'мост на компьютере не запущен'; }
   simBusy = false; if (old !== JSON.stringify([st.sim, st.simErr])) draw();
 }
 const position = () => st.sim ? { cs: st.sim.title, lat: st.sim.lat, lon: st.sim.lon, alt: st.sim.alt, gs: st.sim.gs, at: st.sim.at, sim: true } : st.me;
