@@ -170,9 +170,38 @@ function tops(p, me, A) {
   const r = { toc: left(p.toc), tod: left(p.tod), fl, gs, rest: pos !== null ? total - pos : null };
   if (me && s && num(s.vs) && s.vs > 300 && fl && me.alt < fl - 200 && gs) r.tocTel = (fl - me.alt) / s.vs * gs / 60;          // долетим до эшелона при этой вертикальной
   if (me && r.rest !== null && me.alt > 3000) r.todTel = r.rest - (me.alt - (p.to.elev || 0)) / 1000 * 3;                       // 3 NM на 1000 футов до аэродрома
-  if (me && r.rest !== null && ((s && num(s.vs) && s.vs < -300) || (r.tod !== null && r.tod <= 0))) r.prof = me.alt - ((p.to.elev || 0) + r.rest / 3 * 1000);   // на снижении: выше (+) или ниже (−) профиля 3:1
   r.climb = r.toc !== null ? r.toc > 0 && (!me || me.alt < (fl || 1e9) - 300) : false;
   return r;
+}
+/** Вертикальный профиль: план SimBrief пунктиром, твоя фактическая высота сплошной, отклонение словами. */
+const trail = [];   // фактический путь в этом полёте: [миля по маршруту, высота], не больше 800 точек
+function profile(p, me, A, T) {
+  const P = p.prof; if (!P || P.length < 3) return [];
+  const pos = A ? A.nm : null, span = A ? A.total : P[P.length - 1][0];
+  if (pos !== null && me && (!trail.length || Math.abs(trail[trail.length - 1][0] - pos) >= 2 || Math.abs(trail[trail.length - 1][1] - me.alt) >= 300)) {
+    if (trail.length && pos < trail[trail.length - 1][0] - 20) trail.length = 0;   // новый полёт или другой план
+    trail.push([pos, me.alt]); if (trail.length > 800) trail.splice(0, trail.length - 800);
+  }
+  const top = Math.max(...P.map(x => x[1]), me ? me.alt : 0) + 3000, W = 957, H = 240, L = 70, B = 200, Tp = 10;
+  const X = d => (L + (W - L - 8) * Math.max(0, Math.min(1, d / span))).toFixed(1), Y = a => (B - (B - Tp) * Math.max(0, a) / top).toFixed(1);
+  let g = '';
+  for (let f = 10000; f < top; f += 10000) g += `<path d="M${L} ${Y(f)}H${W - 8}" stroke-width="1" stroke-dasharray="1 6"/><text x="${L - 8}" y="${+Y(f) + 7}" font-size="19" text-anchor="end" fill="var(--ink)" stroke="none">FL${f / 100}</text>`;
+  const plan = 'M' + P.map(x => X(x[0]) + ' ' + Y(x[1])).join('L');
+  const mark = (t, n) => t ? `<path d="M${X(t.nm)} ${B}V${Tp}" stroke-width="1"/><text x="${X(t.nm)}" y="${B + 26}" font-size="20" font-weight="700" text-anchor="middle" fill="var(--ink)" stroke="none">${n}</text>` : '';
+  let fact = '', ac = '', dev = null, say = 'Твоя высота появится на графике, когда идёт полёт.';
+  if (pos !== null && me) {
+    const want = C.planAlt(P, pos); dev = me.alt - want;
+    if (trail.length > 1) fact = `<path d="M${trail.map(x => X(x[0]) + ' ' + Y(x[1])).join('L')}" stroke-width="5" stroke-linejoin="round"/>`;
+    const x = +X(pos), y = +Y(me.alt), y2 = +Y(want);
+    ac = `${Math.abs(dev) >= 500 ? `<path d="M${x} ${y}V${y2}" stroke-width="3" stroke-dasharray="4 4"/><circle cx="${x}" cy="${y2}" r="5" fill="var(--bg)" stroke-width="2.5"/>` : ''}<circle cx="${x}" cy="${y}" r="9" fill="var(--ink)"/>`;
+    const ft = v => f0(Math.round(Math.abs(v) / 100) * 100) + ' ft', late = T.tocTel && T.toc > 0 ? T.tocTel - T.toc : null;
+    const now = Math.abs(dev) < 500 ? 'по плану' : `на ${ft(dev)} ${dev > 0 ? 'выше' : 'ниже'} плана`;
+    say = T.climb ? (late === null ? `Сейчас <b>${now}</b>` : Math.abs(late) < 5 ? `<b>Идёшь по профилю</b>: на эшелон выйдешь у TOC` : `<b>Выйдешь на эшелон на ${f0(Math.abs(late))} NM ${late > 0 ? 'позже' : 'раньше'} TOC</b>, сейчас ${now}`)
+      : T.tod !== null && T.tod <= 0 ? (Math.abs(dev) < 500 ? '<b>Снижаешься по профилю</b>' : dev > 0 ? `<b>Выше профиля на ${ft(dev)}</b>: снижайся круче` : `<b>Ниже профиля на ${ft(dev)}</b>: снижение раннее, можно положе`)
+      : T.tod !== null && T.tod < 40 && T.tod > 0 ? `<b>Снижение через ${f0(T.tod)} NM</b>, сейчас ${now}`
+      : Math.abs(dev) < 500 ? '<b>Идёшь по профилю</b>' : `<b>${dev > 0 ? 'Выше' : 'Ниже'} плана на ${ft(dev)}</b>`;
+  }
+  return [['fp', `<p class="pv">${say}</p><svg class="prof" viewBox="0 0 ${W} ${H}" width="100%" fill="none" stroke="var(--ink)">${g}<path d="M${L} ${B}H${W - 8}" stroke-width="2"/>${mark(p.toc, 'TOC')}${mark(p.tod, 'TOD')}<path d="${plan}" stroke-width="2.5" stroke-dasharray="9 6"/>${fact}${ac}<g fill="var(--ink)" stroke="none" font-size="20"><text x="${L}" y="${B + 26}">${esc(p.from.icao)}</text><text x="${W - 8}" y="${B + 26}" text-anchor="end">${esc(p.to.icao)}</text></g></svg><p class="mid pl">Пунктир: план SimBrief. Сплошная: твоя высота в этом полёте, точка: ты сейчас.</p>`]];
 }
 const nmMin = (d, gs) => d === null || d === undefined ? NA : d <= 0 ? 'пройдена' : f0(d) + (gs && d < 300 ? ` <small>NM · ${f0(d / gs * 60)} мин</small>` : ' <small>NM</small>');
 function flight() {
@@ -191,11 +220,11 @@ function flight() {
   const x = +(A ? fx(A.nm) : 10 + 900 * (moving ? C.nm(p.from, me) / (C.nm(p.from, me) + far) : 0));
   const mark = (t, name) => t ? `<path d="M${fx(t.nm)} 30v24" stroke-width="3"/><text x="${fx(t.nm)}" y="20" font-size="15" text-anchor="middle" font-weight="700">${name}</text>` : '';
   out.push(['fr', `<svg class="route" viewBox="0 0 957 84" width="100%"><path d="M10 42H${x.toFixed(0)}" stroke-width="5"/><path d="M${x.toFixed(0)} 42H947" stroke-width="2" stroke-dasharray="2 8"/>${mark(p.toc, 'TOC')}${mark(p.tod, 'TOD')}<circle cx="10" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><circle cx="947" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><path d="M${(x + 18).toFixed(0)} 42l-28-14 7 14-7 14z" fill="var(--ink)"/><text x="4" y="80" font-size="16">${esc(p.from.icao)}</text><text x="953" y="80" font-size="16" text-anchor="end">${esc(p.to.icao)}</text></svg>`]);
-  if (p.toc || p.tod) out.push(['ft', `<div class="cells">${cell('TOC по плану', A ? nmMin(T.toc, T.gs) : p.toc ? f0(p.toc.nm) + ' <small>NM от ' + esc(p.from.icao) + '</small>' : NA)}${cell('TOC по набору', T.tocTel ? nmMin(T.tocTel, T.gs) : T.climb || !A ? NA : 'пройдена')}${cell('TOD по плану', A ? nmMin(T.tod, T.gs) : p.tod ? f0(span - p.tod.nm) + ' <small>NM до ' + esc(p.to.icao) + '</small>' : NA)}${T.prof !== undefined ? cell('Профиль 3:1', Math.abs(T.prof) < 500 ? 'в норме' : (T.prof > 0 ? 'выше ' : 'ниже ') + f0(Math.abs(Math.round(T.prof / 100) * 100)), Math.abs(T.prof) < 500 ? '' : 'ft') : cell('TOD по 3:1', T.todTel !== undefined ? nmMin(T.todTel, T.gs) : NA)}</div>`]);
-  out.push(...zone(), ...instr());
+  if (p.toc || p.tod) out.push(['ft', `<div class="cells">${cell('TOC по плану', A ? nmMin(T.toc, T.gs) : p.toc ? f0(p.toc.nm) + ' <small>NM от ' + esc(p.from.icao) + '</small>' : NA)}${cell('TOC по набору', T.tocTel ? nmMin(T.tocTel, T.gs) : T.climb || !A ? NA : 'пройдена')}${cell('TOD по плану', A ? nmMin(T.tod, T.gs) : p.tod ? f0(span - p.tod.nm) + ' <small>NM до ' + esc(p.to.icao) + '</small>' : NA)}${cell('TOD по 3:1', T.todTel !== undefined ? nmMin(T.todTel, T.gs) : NA)}</div>`]);
+  out.push(...profile(p, here ? me : null, A, T), ...zone(), ...instr());
   out.push(['fc', here ? `<div class="cells">${cell('Высота', f0(me.alt), 'ft')}${cell('Путевая', f0(me.gs), 'kt')}${cell(A ? 'Осталось по маршруту' : 'Осталось по прямой', f0(rest), 'NM')}${cell('Данные от', hm(me.at), 'UTC')}</div>` : `<div class="cells">${cell('Рейс', esc(p.flight || NA))}${cell('Эшелон', p.fl ? 'FL' + Math.round(p.fl / 100) : NA)}${cell('Расстояние', f0(total), 'NM')}${cell('В пути', dur(p.ete))}</div>`]);
   out.push(['fv', `<div class="cells">${cell('Полоса вылета', esc(p.from.rwy || NA))}${cell('SID', esc(p.sid || NA))}${cell('STAR', esc(p.star || NA))}${cell('Полоса прибытия', esc(p.to.rwy || NA))}</div>`]);
-  out.push(['fn', `<p class="mid">${here ? `${me.sim ? (st.sim.fake ? 'Проверка моста, не симулятор' : 'Позиция из симулятора') : `Позиция из сети ${cfg.net}`}, ${esc(me.cs)}. TOC и TOD по плану: точки из навлога SimBrief. По набору: при нынешней вертикальной скорости. По 3:1: 3 NM на каждые 1000 футов до аэродрома; на снижении видно, выше или ниже ты этого профиля.` : `Высота, скорость и остаток пути появятся, когда на компьютере запущены симулятор и мост Tornado Deck. Если летаешь в ${cfg.net}, хватит и сети.`}</p>`]);
+  out.push(['fn', `<p class="mid">${here ? `${me.sim ? (st.sim.fake ? 'Проверка моста, не симулятор' : 'Позиция из симулятора') : `Позиция из сети ${cfg.net}`}, ${esc(me.cs)}. TOC и TOD по плану: точки из навлога SimBrief. По набору: при нынешней вертикальной скорости. По 3:1: 3 NM на каждые 1000 футов до аэродрома.` : `Высота, скорость и остаток пути появятся, когда на компьютере запущены симулятор и мост Tornado Deck. Если летаешь в ${cfg.net}, хватит и сети.`}</p>`]);
   return out;
 }
 function plan() {

@@ -8,13 +8,23 @@ const secs = v => { if (v === null || v === undefined || v === '') return null; 
 
 /** Ответ SimBrief (json=v2 или v1) -> план в килограммах, метрах и гектопаскалях. */
 /** Top of Climb и Top of Descent из навлога SimBrief: место и сколько миль от вылета по маршруту. */
-function tops(fx) {
-  const out = { toc: null, tod: null }; let nm = 0;
+function tops(fx, from, to) {
+  const out = { toc: null, tod: null, prof: [] }; let nm = 0;
+  if (from && num(from.elevation) !== null) out.prof.push([0, num(from.elevation)]);
   for (const f of fx) {
     nm += num(f.distance) || 0; const id = str(f.ident);
+    if (num(f.altitude_feet) !== null) out.prof.push([nm, num(f.altitude_feet)]);
     if ((id === 'TOC' || id === 'TOD') && num(f.pos_lat) !== null) out[id.toLowerCase()] = { lat: num(f.pos_lat), lon: num(f.pos_long), nm, alt: num(f.altitude_feet), t: num(f.time_total) };
   }
+  if (out.prof.length && to && num(to.elevation) !== null) out.prof[out.prof.length - 1][1] = num(to.elevation);   // последняя точка навлога: аэродром прибытия
   return out;
+}
+/** Высота по плану на расстоянии d от вылета: линейно между точками профиля. */
+export function planAlt(prof, d) {
+  if (!prof || !prof.length || typeof d !== 'number') return null;
+  if (d <= prof[0][0]) return prof[0][1];
+  for (let i = 1; i < prof.length; i++) if (d <= prof[i][0]) { const [a, x] = prof[i - 1], [b, y] = prof[i]; return b > a ? x + (y - x) * (d - a) / (b - a) : y; }
+  return prof[prof.length - 1][1];
 }
 /** Сколько миль от вылета по маршруту до точки me: проекция на ближайший участок пути. */
 export function along(path, me) {
@@ -48,7 +58,7 @@ export function parsePlan(d) {
     tlr: t ? { cond: c ? { rwy: str(c.planned_runway), tow: kg(c.planned_weight), wdir: num(c.wind_direction), wspd: num(c.wind_speed), oat: num(c.temperature), qnh: num(c.altimeter) && num(c.altimeter) * INHG, surface: str(c.surface_condition) } : null, rwys: arr(t.runway).map(rw) } : null,
     ldg: l ? arr(l.runway).map(rw) : [], ldgCond: l?.conditions ? { rwy: str(l.conditions.planned_runway), kg: kg(l.conditions.planned_weight), oat: num(l.conditions.temperature), qnh: num(l.conditions.altimeter) && num(l.conditions.altimeter) * INHG } : null,
     path: [ap(d.origin), ...arr(d.navlog?.fix).map(x => ({ lat: num(x.pos_lat), lon: num(x.pos_long) })), ap(d.destination)].filter(x => x && x.lat !== null && x.lon !== null).map(x => [x.lat, x.lon]),
-    ...tops(arr(d.navlog?.fix)),
+    ...tops(arr(d.navlog?.fix), d.origin, d.destination),
     ldgT: parseLandingTable(str(d.text?.tlr_section), num(l?.conditions?.planned_weight), k),
   };
 }
