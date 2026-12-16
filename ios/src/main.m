@@ -163,8 +163,6 @@ static NSString *DFDevJSON(void) {
 
 @interface DFViewController : UIViewController <WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler>
 @property (nonatomic, strong) WKWebView *web;
-@property (nonatomic, strong) NSURL *den;      // DEN E-Ink OS на компьютере (тот же, что открывает Kindle)
-@property (nonatomic) BOOL offline;              // показываем встроенный Tornado Deck: компьютер недоступен
 @end
 
 @implementation DFViewController
@@ -204,37 +202,15 @@ static NSString *DFDevJSON(void) {
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
-  // Адрес DEN E-Ink OS: Info.plist DENServer (можно поменять в Settings -> Tornado Deck позже).
-  NSString *u = [NSUserDefaults.standardUserDefaults stringForKey:@"den.url"] ?: [NSBundle.mainBundle objectForInfoDictionaryKey:@"DENServer"];
-  self.den = [NSURL URLWithString:u ?: @"http://192.168.1.164:8765/"];
-  [self openDen];
-  // Раз в 10 с: строка состояния; если показываем встроенный Deck — проверяем, не появился ли компьютер.
-  [NSTimer scheduledTimerWithTimeInterval:10 repeats:YES block:^(NSTimer *t) { [self tick]; }];
-}
-- (void)openDen {
-  self.offline = NO;
-  [self.web loadRequest:[NSURLRequest requestWithURL:self.den cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:6]];
-}
-- (void)openLocal {
-  if (self.offline) return;
-  self.offline = YES;
-  NSLog(@"DENDECK компьютер %@ недоступен, открываю встроенный Tornado Deck", self.den);
+  // Самостоятельная программа: всё на iPad, как APK на Samsung. Компьютер нужен только для данных симулятора (мост по USB).
   [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"denfx://app/index.html"]]];
+  [NSTimer scheduledTimerWithTimeInterval:10 repeats:YES block:^(NSTimer *t) { [self tick]; }];
 }
 - (void)tick {
   [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.__ipad&&__ipad(%@)", DFDevJSON()] completionHandler:nil];
-  if (!self.offline) return;
-  NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:self.den cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:4];
-  r.HTTPMethod = @"HEAD";
-  [[NSURLSession.sharedSession dataTaskWithRequest:r completionHandler:^(NSData *d, NSURLResponse *res, NSError *e) {
-    if (!e && [(NSHTTPURLResponse *)res statusCode] < 500) dispatch_async(dispatch_get_main_queue(), ^{ if (self.offline) [self openDen]; });
-  }] resume];
 }
 - (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n {
   [w evaluateJavaScript:[NSString stringWithFormat:@"window.__ipad&&__ipad(%@)", DFDevJSON()] completionHandler:nil];
-}
-- (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e {
-  if (e.code != NSURLErrorCancelled) [self openLocal];
 }
 - (void)userContentController:(WKUserContentController *)u didReceiveScriptMessage:(WKScriptMessage *)m {
   NSLog(@"DENDECK %@", m.body);
@@ -246,8 +222,6 @@ static NSString *DFDevJSON(void) {
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))h {
   NSURL *u = a.request.URL;
   if ([u.scheme isEqualToString:kScheme]) { h(WKNavigationActionPolicyAllow); return; }
-  // Страницы DEN E-Ink OS с компьютера открываются внутри, как на Kindle.
-  if ([u.scheme isEqualToString:@"http"] && [u.host isEqualToString:self.den.host] && [u.port isEqual:self.den.port]) { h(WKNavigationActionPolicyAllow); return; }
   if (!a.targetFrame.isMainFrame && a.targetFrame) { h(WKNavigationActionPolicyAllow); return; }   // встроенные окна страниц (iframe)
   if (a.navigationType == WKNavigationTypeLinkActivated) {
     NSURL *open = nil;
