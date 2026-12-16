@@ -90,6 +90,18 @@ static const int kUsbPort = 8778;
 
 #pragma mark - схема denfx://app/
 
+// Заряд, зарядка, Wi-Fi, связь с ПК по USB: для строки состояния (как у Kindle). Только из главного потока.
+static NSString *DFDevJSON(void) {
+  UIDevice *d = UIDevice.currentDevice; d.batteryMonitoringEnabled = YES;
+  int bat = d.batteryLevel < 0 ? -1 : (int)lroundf(d.batteryLevel * 100);
+  BOOL chg = d.batteryState == UIDeviceBatteryStateCharging || d.batteryState == UIDeviceBatteryStateFull;
+  // Wi-Fi: у iPad Air 1 (A1474) нет сотовой связи, так что «сеть есть и не сотовая» = Wi-Fi.
+  struct sockaddr_in z = {0}; z.sin_len = sizeof(z); z.sin_family = AF_INET; SCNetworkReachabilityFlags f = 0; BOOL wifi = NO;
+  SCNetworkReachabilityRef r = SCNetworkReachabilityCreateWithAddress(NULL, (const struct sockaddr *)&z);
+  if (r) { if (SCNetworkReachabilityGetFlags(r, &f)) wifi = (f & kSCNetworkReachabilityFlagsReachable) && !(f & kSCNetworkReachabilityFlagsIsWWAN); CFRelease(r); }
+  return [NSString stringWithFormat:@"{\"bat\":%d,\"chg\":%@,\"usb\":%@,\"wifi\":%@}", bat, chg ? @"true" : @"false", [[DFUsbState shared] stateJSON] ? @"true" : @"false", wifi ? @"true" : @"false"];
+}
+
 @interface DFScheme : NSObject <WKURLSchemeHandler>
 @end
 
@@ -114,16 +126,7 @@ static const int kUsbPort = 8778;
   }
   if ([path isEqualToString:@"/dev"]) {   // строка состояния: заряд и связь с компьютером
     __block NSString *js;
-    void (^read)(void) = ^{
-      UIDevice *d = UIDevice.currentDevice; d.batteryMonitoringEnabled = YES;
-      int bat = d.batteryLevel < 0 ? -1 : (int)lroundf(d.batteryLevel * 100);
-      BOOL chg = d.batteryState == UIDeviceBatteryStateCharging || d.batteryState == UIDeviceBatteryStateFull;
-      // Wi-Fi: у iPad Air 1 (A1474) нет сотовой связи, так что «сеть есть и не сотовая» = Wi-Fi.
-      struct sockaddr_in z = {0}; z.sin_len = sizeof(z); z.sin_family = AF_INET; SCNetworkReachabilityFlags f = 0; BOOL wifi = NO;
-      SCNetworkReachabilityRef r = SCNetworkReachabilityCreateWithAddress(NULL, (const struct sockaddr *)&z);
-      if (r) { if (SCNetworkReachabilityGetFlags(r, &f)) wifi = (f & kSCNetworkReachabilityFlagsReachable) && !(f & kSCNetworkReachabilityFlagsIsWWAN); CFRelease(r); }
-      js = [NSString stringWithFormat:@"{\"bat\":%d,\"chg\":%@,\"usb\":%@,\"wifi\":%@}", bat, chg ? @"true" : @"false", [[DFUsbState shared] stateJSON] ? @"true" : @"false", wifi ? @"true" : @"false"];
-    };
+    void (^read)(void) = ^{ js = DFDevJSON(); };
     if (NSThread.isMainThread) read(); else dispatch_sync(dispatch_get_main_queue(), read);
     [self reply:task code:200 type:@"application/json" data:[js dataUsingEncoding:NSUTF8StringEncoding]];
     return;
@@ -160,13 +163,27 @@ static const int kUsbPort = 8778;
 
 @interface DFViewController : UIViewController <WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler>
 @property (nonatomic, strong) WKWebView *web;
+@property (nonatomic, strong) NSURL *den;      // DEN E-Ink OS на компьютере (тот же, что открывает Kindle)
+@property (nonatomic) BOOL offline;              // показываем встроенный Tornado Deck: компьютер недоступен
 @end
 
 @implementation DFViewController
 - (void)loadView {
   WKWebViewConfiguration *c = [WKWebViewConfiguration new];
   [c setURLSchemeHandler:[DFScheme new] forURLScheme:kScheme];
-  c.applicationNameForUserAgent = @"DENFlight/0.3 iPad";
+  // Без слова DENFlight: иначе Tornado Deck с компьютера решит, что он в программе Android.
+  c.applicationNameForUserAgent = @"DEN-iPad/0.6";
+  // Строка состояния как у Kindle: значки ПК (USB), Wi-Fi, батарея, молния, проценты. Данные даёт программа (DFDevJSON).
+  NSString *sbar = @"(function(){var st=document.createElement('style');st.textContent="
+    "'.pc{width:24px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;overflow:visible}.pc.off{opacity:.35}#rot{display:none!important}"
+    "*{animation:none!important;transition:none!important}html{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}';"
+    "(document.head||document.documentElement).appendChild(st);"
+    "window.__ipad=function(d){var e=document.getElementById('kst');if(!e)return;var o=function(b){return b?'':' class=\"off\"'};var s='';"
+    "s+='<span class=\"sb\"><svg class=\"pc'+(d.usb?'':' off')+'\" viewBox=\"0 0 24 22\"><rect x=\"2\" y=\"3\" width=\"20\" height=\"13\" rx=\"1.5\"/><path d=\"M8 20h8M12 16v4\"/>'+(d.usb?'':'<path d=\"M3 21L21 1\"/>')+'</svg></span>';"
+    "s+='<span class=\"sb\"><svg class=\"wf\" viewBox=\"0 -2 24 20\"><circle cx=\"12\" cy=\"15.5\" r=\"2\"'+o(d.wifi)+'/><path d=\"M7.8 11.3a6 6 0 0 1 8.4 0\"'+o(d.wifi)+'/><path d=\"M4.6 8.1a10.5 10.5 0 0 1 14.8 0\"'+o(d.wifi)+'/><path d=\"M1.4 4.9a15 15 0 0 1 21.2 0\"'+o(d.wifi)+'/></svg></span>';"
+    "if(d.bat>=0)s+='<span class=\"sb\"><span class=\"bt'+(d.bat<20?' lo':'')+'\"><i style=\"width:'+d.bat+'%\"></i></span>'+(d.chg?'<svg class=\"chg\" viewBox=\"0 0 12 20\"><path d=\"M7 1L1 11h4l-1 8 7-11H7z\"/></svg>':'')+'<b class=\"n\">'+d.bat+'%</b></span>';"
+    "if(s!==e.innerHTML)e.innerHTML=s}})();";
+  [c.userContentController addUserScript:[[WKUserScript alloc] initWithSource:sbar injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
   c.allowsInlineMediaPlayback = YES;
   c.suppressesIncrementalRendering = YES;   // одна отрисовка вместо нескольких: легче для A7
   // Ошибки страницы и нажатия — в системный журнал iPad (pymobiledevice3 syslog live, метка DENDECK).
@@ -187,7 +204,37 @@ static const int kUsbPort = 8778;
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
+  // Адрес DEN E-Ink OS: Info.plist DENServer (можно поменять в Settings -> Tornado Deck позже).
+  NSString *u = [NSUserDefaults.standardUserDefaults stringForKey:@"den.url"] ?: [NSBundle.mainBundle objectForInfoDictionaryKey:@"DENServer"];
+  self.den = [NSURL URLWithString:u ?: @"http://192.168.1.164:8765/"];
+  [self openDen];
+  // Раз в 10 с: строка состояния; если показываем встроенный Deck — проверяем, не появился ли компьютер.
+  [NSTimer scheduledTimerWithTimeInterval:10 repeats:YES block:^(NSTimer *t) { [self tick]; }];
+}
+- (void)openDen {
+  self.offline = NO;
+  [self.web loadRequest:[NSURLRequest requestWithURL:self.den cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:6]];
+}
+- (void)openLocal {
+  if (self.offline) return;
+  self.offline = YES;
+  NSLog(@"DENDECK компьютер %@ недоступен, открываю встроенный Tornado Deck", self.den);
   [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"denfx://app/index.html"]]];
+}
+- (void)tick {
+  [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.__ipad&&__ipad(%@)", DFDevJSON()] completionHandler:nil];
+  if (!self.offline) return;
+  NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:self.den cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:4];
+  r.HTTPMethod = @"HEAD";
+  [[NSURLSession.sharedSession dataTaskWithRequest:r completionHandler:^(NSData *d, NSURLResponse *res, NSError *e) {
+    if (!e && [(NSHTTPURLResponse *)res statusCode] < 500) dispatch_async(dispatch_get_main_queue(), ^{ if (self.offline) [self openDen]; });
+  }] resume];
+}
+- (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n {
+  [w evaluateJavaScript:[NSString stringWithFormat:@"window.__ipad&&__ipad(%@)", DFDevJSON()] completionHandler:nil];
+}
+- (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e {
+  if (e.code != NSURLErrorCancelled) [self openLocal];
 }
 - (void)userContentController:(WKUserContentController *)u didReceiveScriptMessage:(WKScriptMessage *)m {
   NSLog(@"DENDECK %@", m.body);
@@ -199,6 +246,9 @@ static const int kUsbPort = 8778;
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))h {
   NSURL *u = a.request.URL;
   if ([u.scheme isEqualToString:kScheme]) { h(WKNavigationActionPolicyAllow); return; }
+  // Страницы DEN E-Ink OS с компьютера открываются внутри, как на Kindle.
+  if ([u.scheme isEqualToString:@"http"] && [u.host isEqualToString:self.den.host] && [u.port isEqual:self.den.port]) { h(WKNavigationActionPolicyAllow); return; }
+  if (!a.targetFrame.isMainFrame && a.targetFrame) { h(WKNavigationActionPolicyAllow); return; }   // встроенные окна страниц (iframe)
   if (a.navigationType == WKNavigationTypeLinkActivated) {
     NSURL *open = nil;
     if ([u.scheme isEqualToString:@"denflight"]) {

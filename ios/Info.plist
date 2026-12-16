@@ -37,5 +37,9 @@
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsArbitraryLoads</key><false/></dict>
 	<key>DTPlatformName</key><string>iphoneos</string>
+  <!-- DEN E-Ink OS на компьютере (адрес в домашней сети, тот же, что у Kindle) -->
+  <key>DENServer</key><string>http://192.168.1.164:8765/</string>
+  <!-- Сервер DEN в домашней сети работает по http -->
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>
 </plist>
