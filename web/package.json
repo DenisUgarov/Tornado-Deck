@@ -2,7 +2,7 @@
   "name": "tornado-deck",
   "version": "0.5.1-beta.1",
   "scripts": {
-    "test": "node test/core.test.mjs && node test/update.test.mjs && node test/decode.test.mjs && node test/aircraft.test.mjs && node test/landing.test.mjs && node test/perf.test.mjs",
+    "test": "node test/core.test.mjs && node test/update.test.mjs && node test/decode.test.mjs && node test/aircraft.test.mjs && node test/landing.test.mjs && node test/perf.test.mjs && node test/fir.test.mjs",
     "build": "node build.mjs"
   },
   "license": "GPL-3.0-or-later",

@@ -25,6 +25,7 @@ export function parsePlan(d) {
     fuel: kg(f.plan_ramp), fuelLand: kg(f.plan_landing), taxi: kg(f.taxi),
     tlr: t ? { cond: c ? { rwy: str(c.planned_runway), tow: kg(c.planned_weight), wdir: num(c.wind_direction), wspd: num(c.wind_speed), oat: num(c.temperature), qnh: num(c.altimeter) && num(c.altimeter) * INHG, surface: str(c.surface_condition) } : null, rwys: arr(t.runway).map(rw) } : null,
     ldg: l ? arr(l.runway).map(rw) : [], ldgCond: l?.conditions ? { rwy: str(l.conditions.planned_runway), kg: kg(l.conditions.planned_weight), oat: num(l.conditions.temperature), qnh: num(l.conditions.altimeter) && num(l.conditions.altimeter) * INHG } : null,
+    path: [ap(d.origin), ...arr(d.navlog?.fix).map(x => ({ lat: num(x.pos_lat), lon: num(x.pos_long) })), ap(d.destination)].filter(x => x && x.lat !== null && x.lon !== null).map(x => [x.lat, x.lon]),
     ldgT: parseLandingTable(str(d.text?.tlr_section), num(l?.conditions?.planned_weight), k),
   };
 }

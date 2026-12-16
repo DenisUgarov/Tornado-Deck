@@ -1,4 +1,5 @@
 import * as C from './core.js';
+import * as Z from './fir.js';
 import { takeoff, crosswindLimit, landingA20N } from './perf.ts';
 import demo from './demo.js';
 import * as T from './aircraft.js';
@@ -37,7 +38,8 @@ async function loadPlan() {
 }
 function setPlan(raw, p, isDemo) {
   if (p.made !== st.plan?.made || isDemo !== st.demo) { st.ed = {}; save('ed', {}); st.wx = null; }
-  const { navlog, text, ...small } = raw; st.raw = small; st.plan = p; st.demo = isDemo; save('demo', isDemo); if (text?.tlr_section) small.text = { tlr_section: text.tlr_section }; save('plan', small);
+  const { navlog, text, ...small } = raw; if (navlog?.fix) small.navlog = { fix: [].concat(navlog.fix).map(f => ({ pos_lat: f.pos_lat, pos_long: f.pos_long })) };   // точки маршрута нужны для зон
+  st.raw = small; st.plan = p; st.demo = isDemo; save('demo', isDemo); if (text?.tlr_section) small.text = { tlr_section: text.tlr_section }; save('plan', small);
 }
 // ---------- симулятор ----------
 const APK = /DENFlight/.test(navigator.userAgent), HTTP = /^http/.test(location.protocol), BRIDGE = APK ? 'https://bridge.denflight/state' : HTTP ? '/state' : '';
@@ -137,15 +139,38 @@ function instr() {
     ['fj', `<div class="cells">${cell('Ветер', num(s.wspd) ? deg(s.wdir) + '/' + f0(s.wspd) : NA, 'kt')}${cell('Снаружи', v(s.oat), '°C')}${cell('QNH', v(s.qnh), 'hPa')}${cell('АП · шасси · закр.', `${s.ap === undefined ? NA : s.ap ? 'ВКЛ' : 'выкл'} · ${s.gear === undefined ? NA : s.gear ? 'вып' : 'убр'} · ${num(s.flaps) ? f0(s.flaps) : NA}`)}</div>`]];
 }
 
+// ---------- диспетчерские зоны: где мы, что дальше, есть ли диспетчер ----------
+let znKey = '', znVal = null;
+function zoneInfo(me) {
+  const p = st.plan, key = `${me.lat.toFixed(2)},${me.lon.toFixed(2)},${p ? p.made : ''}`;
+  if (key === znKey) return znVal;
+  const zs = Z.zonesAt(me.lat, me.lon), cur = Z.main(zs), nx = cur && p && p.path ? Z.next(p.path, me.lat, me.lon, cur) : null;
+  znKey = key; return znVal = { zs, cur, nx };
+}
+function atc(zs) {
+  if (!st.net) return `<span class="mid">${st.netErr ? 'нет данных ' + esc(cfg.net) : 'проверяю ' + esc(cfg.net) + '…'}</span>`;
+  const l = Z.covering(zs, st.net.list);
+  return l.length ? `<b>● ${l.slice(0, 2).map(c => `${esc(c.cs)} ${esc(c.freq)}`).join(', ')}</b>` : `<span class="mid">○ диспетчера нет · UNICOM 122.800</span>`;
+}
+const zname = z => `<b>${esc(z.n)}</b> <span class="mid">${esc(z.i)}${z.c ? ' · ' + esc(z.c) : ''}</span>`;
+function zone() {
+  const me = position(); if (!me || me.lat === null || me.lon === null) return [];
+  const z = zoneInfo(me);
+  if (!z.cur) return [['fz', `<div class="zn"><span class="l">Зона</span><p class="mid">Вне известных диспетчерских зон</p></div>`]];
+  const gs = me.gs > 40 ? me.gs : null;
+  const nx = z.nx ? `<div class="zr"><div><span class="l">Дальше по плану</span><br>${zname(z.nx.zone)}<br><span class="mid">через ${f0(z.nx.nm)} NM${gs ? ` · ${f0(z.nx.nm / gs * 60)} мин` : ''}</span></div><div class="side">${atc([z.nx.zone])}</div></div>` : '';
+  return [['fz', `<div class="zn"><div class="zr"><div><span class="l">Зона сейчас, ${esc(cfg.net)}</span><br>${zname(z.cur)}</div><div class="side">${atc(z.zs)}</div></div>${nx}</div>`]];
+}
+
 function flight() {
-  const p = st.plan, me = position(); if (!p) return [...instr(), ...needPlan()];
+  const p = st.plan, me = position(); if (!p) return [...instr(), ...zone(), ...needPlan()];
   const out = [], here = me && me.lat !== null && me.lon !== null, far = here ? C.nm(me, p.to) : null, done = here ? C.nm(p.from, me) : 0, total = p.nm || C.nm(p.from, p.to), moving = here && me.gs > 40;
   const eta = moving ? Date.now() + far / me.gs * 36e5 : p.on, tod = moving && me.alt > 10000 ? far - (me.alt - (p.to.elev || 0)) / 1000 * 3 : null, left = p.off ? Math.round((p.off - Date.now()) / 6e4) : null;
   const hero = tod !== null && tod > 0 ? ['До начала снижения', f0(tod), `NM · ${f0(tod / me.gs * 60)} мин`] : moving ? [`До ${esc(p.to.icao)} по прямой`, f0(far), 'NM'] : left !== null && left >= 0 && left < 1440 ? ['До взлёта по плану', left < 100 ? left : dur(left * 60), left < 100 ? 'мин' : 'ч'] : ['Взлёт по плану', hm(p.off), 'UTC'];
   out.push(['fh', `<div class="row"><div class="hero"><span class="l">${hero[0]}</span><br><b>${hero[1]}</b> <small>${hero[2]}</small></div><div class="side hero"><span class="l">Посадка в ${esc(p.to.icao)}</span><br><b>${hm(eta)}</b> <small>UTC</small><br><span class="mid">${moving ? 'по текущей скорости' : 'по плану'}</span></div></div>`]);
   const x = 10 + 900 * (moving ? done / (done + far) : 0);
   out.push(['fr', `<svg class="route" viewBox="0 0 957 84" width="100%"><path d="M10 42H${x.toFixed(0)}" stroke-width="5"/><path d="M${x.toFixed(0)} 42H947" stroke-width="2" stroke-dasharray="2 8"/><circle cx="10" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><circle cx="947" cy="42" r="7" fill="var(--bg)" stroke-width="3"/><path d="M${(x + 18).toFixed(0)} 42l-28-14 7 14-7 14z" fill="var(--ink)"/><text x="4" y="80" font-size="16">${esc(p.from.icao)}</text><text x="953" y="80" font-size="16" text-anchor="end">${esc(p.to.icao)}</text></svg>`]);
-  out.push(...instr());
+  out.push(...zone(), ...instr());
   out.push(['fc', here ? `<div class="cells">${cell('Высота', f0(me.alt), 'ft')}${cell('Путевая', f0(me.gs), 'kt')}${cell('Осталось по прямой', f0(far), 'NM')}${cell('Данные от', hm(me.at), 'UTC')}</div>` : `<div class="cells">${cell('Рейс', esc(p.flight || NA))}${cell('Эшелон', p.fl ? 'FL' + Math.round(p.fl / 100) : NA)}${cell('Расстояние', f0(total), 'NM')}${cell('В пути', dur(p.ete))}</div>`]);
   out.push(['fv', `<div class="cells">${cell('Полоса вылета', esc(p.from.rwy || NA))}${cell('SID', esc(p.sid || NA))}${cell('STAR', esc(p.star || NA))}${cell('Полоса прибытия', esc(p.to.rwy || NA))}</div>`]);
   out.push(['fn', `<p class="mid">${here ? `${me.sim ? (st.sim.fake ? 'Проверка моста, не симулятор' : 'Позиция из симулятора') : `Позиция из сети ${cfg.net}`}, ${esc(me.cs)}. Начало снижения: правило 3 NM на 1000 футов.` : `Высота, скорость и остаток пути появятся, когда на компьютере запущены симулятор и мост Tornado Deck. Если летаешь в ${cfg.net}, хватит и сети.`}</p>`]);
@@ -370,7 +395,7 @@ function draw() {
   $('#m2').hidden = !w; if (w) { const i = st.tab || 2; fill($('#m1'), 'L0', flight()); fill($('#m2'), 'R' + i, TABS[i][1]()); } else fill($('#m1'), 'T' + st.tab, TABS[st.tab][1]());
   document.querySelectorAll('nav button').forEach(b => { b.classList.toggle('on', +b.dataset.t === st.tab); b.classList.toggle('dot', b.dataset.t === '5' && !!up.found); }); drawWin();
 }
-function tick() { if (document.hidden) return; draw(); refreshWx(); if (st.tab === 4 || st.tab === 0 || wide()) refreshNet(); else if (st.tab === 3) refreshNet(3e5); }
+function tick() { if (document.hidden) return; draw(); refreshWx(); if (st.tab === 4 || st.tab === 0 || wide()) refreshNet(); else if (st.tab === 3) refreshNet(12e4); }
 function edit(k, v) {
   v = String(v).trim(); if (v === '') delete st.ed[k]; else st.ed[k] = v;
   if (k === 'icao') for (const x of ['rwy', 'tora', 'slope', 'oat', 'qnh', 'wind', 'cond', 'ice']) delete st.ed[x];
