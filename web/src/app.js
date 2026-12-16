@@ -9,7 +9,7 @@ import { pick, REPO } from './update.js';
 const $ = s => document.querySelector(s), esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), NA = 'N/A';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('df.' + k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem('df.' + k, JSON.stringify(v)); } catch { /* хранилище недоступно: работаем без него */ } };
-const cfg = { sb: '', net: 'VATSIM', id: '', theme: 'auto', skin: 'new', chan: 'stable', ...load('cfg', {}) };
+const cfg = { sb: '', home: '', net: 'VATSIM', id: '', theme: 'auto', skin: 'new', chan: 'stable', ...load('cfg', {}) };
 const st = { tab: 0, wx: null, wxi: load('wxi', ''), wxBad: '', wxOk: {}, frq: {}, win: '', winA: '', raw: load('plan', null), demo: load('demo', false), plan: null, planErr: '', busy: false, metar: load('metar', {}), taf: {}, rwy: {}, net: null, netAt: 0, me: null, netErr: '', wxErr: '', ed: load('ed', {}), showAtis: '', ac: load('ac', ''), mode: '', sim: null, simErr: /^http|DENFlight/.test(location.protocol + navigator.userAgent) ? '' : 'открой приложение через мост' };
 const f0 = v => v === null || v === undefined || !Number.isFinite(v) ? NA : String(Math.round(v));
 const ru = (v, d = 1) => v === null || v === undefined || !Number.isFinite(v) ? NA : v.toFixed(d).replace('.', ',');
@@ -59,7 +59,8 @@ function aircraft() {
 }
 const depIcao = () => (st.ed.icao || st.plan?.from?.icao || '').toUpperCase();
 const arrIcao = () => (st.ed.licao || st.plan?.to?.icao || '').toUpperCase();
-const airports = () => [...new Set([st.wxi, depIcao(), arrIcao(), st.plan?.from?.icao, st.plan?.to?.icao, st.plan?.alt?.icao].filter(x => /^[A-Z0-9]{4}$/.test(x || '')))];
+const HOME = () => /^[A-Z][A-Z0-9]{3}$/.test(cfg.home || '') ? cfg.home : '';   // свой аэропорт: погода по умолчанию
+const airports = () => [...new Set([st.wxi, HOME(), depIcao(), arrIcao(), st.plan?.from?.icao, st.plan?.to?.icao, st.plan?.alt?.icao].filter(x => /^[A-Z0-9]{4}$/.test(x || '')))];
 let wxAt = 0, wxFor = '';
 async function refreshWx(force) {
   const ids = airports(), key = ids.join(); if (!ids.length || (!force && key === wxFor && Date.now() - wxAt < 3e5)) return; wxAt = Date.now(); wxFor = key;
@@ -299,12 +300,19 @@ function rose(m) {
   if (typeof m.wdir === 'number' && m.wspd) o += `<path d="M110 48v24m-9-11 9 12 9-12" stroke-width="6" transform="rotate(${m.wdir} 110 110)"/>`;
   return o + `<text x="110" y="120" font-size="32" text-anchor="middle">${f0(m.wspd)}</text><text x="110" y="138" font-size="13" text-anchor="middle" class="pl">УЗЛОВ</text></svg>`;
 }
-const wxTabs = () => { const p = st.plan; return p ? [['Вылет', p.from], ['Прибытие', p.to], ['Запасной', p.alt]].filter(x => x[1]?.icao) : depIcao() ? [['Аэропорт', { icao: depIcao() }]] : []; };
-/** Какой аэропорт показать: выбранный рукой, а без выбора вылет на земле и прибытие в воздухе. */
+let homeAp = null;
+const wxTabs = () => {
+  const p = st.plan, L = p ? [['Вылет', p.from], ['Прибытие', p.to], ['Запасной', p.alt]].filter(x => x[1]?.icao) : depIcao() ? [['Аэропорт', { icao: depIcao() }]] : [], h = HOME();
+  if (!h || L.some(x => x[1].icao === h)) return L;
+  if (homeAp?.icao !== h) homeAp = { icao: h }; return [['Я здесь', homeAp], ...L];
+};
+/** Какой аэропорт показать: выбранный рукой; без выбора в полёте прибытие, на земле свой аэропорт, если задан, иначе вылет. */
 function wxPlace(L) {
   if (st.wxi && (st.wx === 'x' || !L.length)) return { icao: st.wxi, name: st.names?.[st.wxi] };
   if (typeof st.wx === 'number') return L[Math.min(st.wx, L.length - 1)]?.[1];
-  const p = st.plan, me = position(), far = p && me && Number.isFinite(me.lat) && Number.isFinite(me.lon) && ((me.sim ? !st.sim.ground : me.gs > 40) || C.nm(me, p.to) < C.nm(me, p.from)); return L[far ? 1 : 0]?.[1];
+  const p = st.plan, me = position(), far = p && me && Number.isFinite(me.lat) && Number.isFinite(me.lon) && ((me.sim ? !st.sim.ground : me.gs > 40) || C.nm(me, p.to) < C.nm(me, p.from));
+  const by = t => L.find(x => x[0] === t)?.[1], h = HOME();
+  return (far && by('Прибытие')) || (h && L.find(x => x[1].icao === h)?.[1]) || L[0]?.[1];
 }
 const kindName = k => k === 'D' ? ' вылета' : k === 'A' ? ' прибытия' : '';
 function atisBlock(ap) {
@@ -369,7 +377,7 @@ function more() {
   const tile = (id, t, s, p) => `<a href="denflight:${id}">${ic(p)}${t}<small>${s}</small></a>`;
   const F = (k, l, u, ph, num) => `<label class="f"><span class="l">${l}</span><input data-c="${k}" value="${esc(cfg[k])}" placeholder="${ph}" ${num ? 'inputmode="numeric"' : ''} autocapitalize="off" autocomplete="off" spellcheck="false"><i>${u}</i></label>`;
   return [['mb', `<p class="mid">Симулятор: ${st.sim ? `${esc(st.sim.title)}${st.sim.fake ? ' (проверка моста)' : ''}` : esc(st.simErr || 'проверяю')}</p>`], ['mg', APK ? `<div class="grid">${tile('navigraph', 'Карты', 'Navigraph', '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>')}${tile('youtube', 'YouTube', 'открыть', '<path d="M3 6h18v12H3zM10 9l5 3-5 3z"/>')}${tile('gallery', 'Галерея', 'фотографии', '<path d="M3 4h18v16H3zM3 17l6-6 5 5 3-3 4 4M15 8h1"/>')}${tile('auto', 'Android Auto', 'настройки', '<path d="M4 16v-4l2-6h12l2 6v4zM4 12h16M7 16v2M17 16v2"/>')}</div>` : ''],
-    ['ms', `<b class="nm">Настройки</b><div class="sgs">${F('sb', 'SimBrief', 'пароль не нужен', 'имя или ID')}${F('id', 'Твой номер ' + (cfg.net === 'IVAO' ? 'VID' : 'CID'), 'чтобы видеть свой полёт', '—', 1)}${seg('Сеть', 'net', cfg.net, [['VATSIM', 'VATSIM'], ['IVAO', 'IVAO']], 's')}${seg('Вид', 'theme', cfg.theme, [['auto', 'Авто'], ['day', 'День'], ['night', 'Ночь']], 's')}${seg('Меню и кнопки', 'skin', cfg.skin, [['new', 'Новые'], ['old', 'Прежние']], 's')}</div><p class="l">Авто: ночной вид с 19 до 7 часов.</p>`],
+    ['ms', `<b class="nm">Настройки</b><div class="sgs">${F('sb', 'SimBrief', 'пароль не нужен', 'имя или ID')}${F('home', 'Мой аэропорт', 'погода по умолчанию', 'LLBG')}${F('id', 'Твой номер ' + (cfg.net === 'IVAO' ? 'VID' : 'CID'), 'чтобы видеть свой полёт', '—', 1)}${seg('Сеть', 'net', cfg.net, [['VATSIM', 'VATSIM'], ['IVAO', 'IVAO']], 's')}${seg('Вид', 'theme', cfg.theme, [['auto', 'Авто'], ['day', 'День'], ['night', 'Ночь']], 's')}${seg('Меню и кнопки', 'skin', cfg.skin, [['new', 'Новые'], ['old', 'Прежние']], 's')}</div><p class="l">Авто: ночной вид с 19 до 7 часов.</p>`],
     ...(KINDLE ? [] : [['mu', updates()]]), ['ma', `<div class="row">${btn(st.demo ? 'demo0' : 'demo', st.demo ? 'Убрать пример' : 'Показать пример')}</div><p class="l">Tornado Deck ${VERSION}. Только для симулятора, не для настоящих полётов. Расчёт взлёта A320neo: FlyByWire Simulations, лицензия GPL-3.0; остальные типы: отчёт SimBrief. Погода: AviationWeather.gov.</p>`]];
 }
 const TABS = [['Полёт', flight], ['План', plan], ['Взлёт', perf], ['Погода', weather], ['Связь', comms], ['Ещё', more]], MENU = [3, 1, 2, 0, 4, 5], ICON = [
@@ -403,7 +411,7 @@ function edit(k, v) {
   if (k === 'lrwy') delete st.ed.lda;
   if (k === 'rwy') { delete st.ed.tora; delete st.ed.slope; } save('ed', st.ed); if (k === 'icao' || k === 'licao') refreshWx(true);
 }
-function setCfg(k, v) { v = String(v).trim(); if (cfg[k] === v) return; cfg[k] = v; save('cfg', cfg); if (k === 'chan') { up.found = null; checkUpdate(true); } if (k === 'net' || k === 'id') { st.net = st.me = null; st.netAt = 0; st.netErr = ''; refreshNet(); } }
+function setCfg(k, v) { v = String(v).trim(); if (k === 'home') { v = v.toUpperCase(); if (v && !/^[A-Z][A-Z0-9]{3}$/.test(v)) return; } if (cfg[k] === v) return; cfg[k] = v; save('cfg', cfg); if (k === 'home') { st.wx = null; refreshWx(true); } if (k === 'chan') { up.found = null; checkUpdate(true); } if (k === 'net' || k === 'id') { st.net = st.me = null; st.netAt = 0; st.netErr = ''; refreshNet(); } }
 function setWx(v) {
   v = v.trim().toUpperCase(); st.wxBad = v && !/^[A-Z][A-Z0-9]{3}$/.test(v) ? 'Нужен код ICAO: четыре буквы, например LLBG.' : ''; if (st.wxBad) return;
   st.wxi = v; save('wxi', v); st.wx = v ? 'x' : null; if (v) refreshWx(true);
