@@ -153,7 +153,7 @@ static const int kUsbPort = 8778;
 
 #pragma mark - экран
 
-@interface DFViewController : UIViewController <WKNavigationDelegate, WKUIDelegate>
+@interface DFViewController : UIViewController <WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler>
 @property (nonatomic, strong) WKWebView *web;
 @end
 
@@ -164,6 +164,14 @@ static const int kUsbPort = 8778;
   c.applicationNameForUserAgent = @"DENFlight/0.3 iPad";
   c.allowsInlineMediaPlayback = YES;
   c.suppressesIncrementalRendering = YES;   // одна отрисовка вместо нескольких: легче для A7
+  // Ошибки страницы и нажатия — в системный журнал iPad (pymobiledevice3 syslog live, метка DENDECK).
+  [c.userContentController addScriptMessageHandler:(id<WKScriptMessageHandler>)self name:@"df"];
+  NSString *diag = @"(function(){function L(s){try{webkit.messageHandlers.df.postMessage(String(s).slice(0,800))}catch(e){}}"
+    "window.addEventListener('error',function(e){L('ERR '+e.message+' @'+e.lineno+':'+e.colno)});"
+    "window.addEventListener('unhandledrejection',function(e){var r=e.reason;L('REJ '+(r&&(r.stack||r.message)||r))});"
+    "document.addEventListener('click',function(e){var t=e.target;L('CLICK '+(t&&t.tagName)+' '+(t&&t.closest&&t.closest('button')?t.closest('button').outerHTML.slice(0,120):'-'))},true);"
+    "L('START '+navigator.userAgent)})();";
+  [c.userContentController addUserScript:[[WKUserScript alloc] initWithSource:diag injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
   self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:c];
   self.web.navigationDelegate = self; self.web.UIDelegate = self;
   self.web.opaque = YES; self.web.backgroundColor = UIColor.whiteColor;
@@ -175,6 +183,9 @@ static const int kUsbPort = 8778;
 - (void)viewDidLoad {
   [super viewDidLoad];
   [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"denfx://app/index.html"]]];
+}
+- (void)userContentController:(WKUserContentController *)u didReceiveScriptMessage:(WKScriptMessage *)m {
+  NSLog(@"DENDECK %@", m.body);
 }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
