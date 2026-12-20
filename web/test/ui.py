@@ -106,7 +106,7 @@ with sync_playwright() as p:
     g = page(); g.fill('[data-e=icao]', 'llbg'); g.keyboard.press('Enter'); g.wait_for_timeout(400); g.select_option('[data-ac]', 'FlyByWire A32NX (A320neo)'); g.fill('[data-e=tow]', '66,4'); g.keyboard.press('Enter'); g.wait_for_timeout(100); ok('без плана, по аэропорту и массе', re.match(r'\d+', big(g)[0]) is not None, big(g)); print('   LLBG', g.input_value('[data-e=rwy]'), big(g))
     g = page(sb='nobody'); tab(g, 1); ok('неверное имя SimBrief: понятная ошибка', 'не знает такого имени' in g.inner_text('#m1'), g.inner_text('#m1'))
     state['down'] = True; g = page(sb='x'); tab(g, 1); ok('нет сети: понятная ошибка', 'нет связи' in g.inner_text('#m1'), g.inner_text('#m1')); tab(g, 4); state['down'] = False
-    g = page(sb='x', id='777'); tab(g, 0); ok('полёт из сети', '440' in g.inner_text('#m1') and 'снижения' in g.inner_text('#m1'), g.inner_text('#m1')); g.screenshot(path=str(shots / 'flight-live.png'))
+    g = page(sb='x', id='777'); tab(g, 0); ok('полёт из сети', '440' in g.inner_text('#m1') and 'Top of Descent' in g.inner_text('#m1'), g.inner_text('#m1')); g.screenshot(path=str(shots / 'flight-live.png'))
     tab(g, 4); ok('диспетчер и ATIS', '118.200' in g.inner_text('#m1')); g.click('[data-a=atis]'); ok('текст ATIS', 'RWY 30R' in g.inner_text('#m1')); tab(g, 3); ok('чужой HTML не исполняется', not g.evaluate('window.XSS'))
     g = page(sb='x'); tab(g, 3); g.wait_for_timeout(300); n0 = OPS[0]; tab(g, 1); tab(g, 2); tab(g, 3); ok('переключение вкладок не дёргает сеть', OPS[0] == n0, OPS[0] - n0)
     # обновления
