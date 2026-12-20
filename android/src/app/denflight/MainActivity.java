@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
                     return new WebResourceResponse("application/json", "utf-8", 503, "Unavailable", h, new ByteArrayInputStream("{}".getBytes()));
                 }
             }
-            @Override public void onPageFinished(WebView v, String u) { android.util.Log.i("DENFLIGHT", "page ready ms=" + (SystemClock.uptimeMillis() - t0)); }
+            @Override public void onPageFinished(WebView v, String u) { sendApps(); android.util.Log.i("DENFLIGHT", "page ready ms=" + (SystemClock.uptimeMillis() - t0)); }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage m) { android.util.Log.i("DENFLIGHT", m.message()); return true; }
@@ -107,7 +107,23 @@ public class MainActivity extends Activity {
         if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent ask = i.getParcelableExtra(Intent.EXTRA_INTENT); if (ask != null) startActivity(ask); return; }
         if (s != PackageInstaller.STATUS_SUCCESS) tell("fail", s == PackageInstaller.STATUS_FAILURE_ABORTED ? "установка отменена" : s == PackageInstaller.STATUS_FAILURE_STORAGE ? "мало места" : "Android отказал, код " + s);
     }
+    /** Список приложений для раздела «Ещё»: название и пакет. Значков нет, вид строгий. */
+    private void sendApps() {
+        new Thread(() -> {
+            PackageManager pm = getPackageManager(); TreeMap<String, String> m = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) { String p = r.activityInfo.packageName; if (!p.equals(getPackageName())) m.put(r.loadLabel(pm) + "\u0000" + p, p); }
+            org.json.JSONArray a = new org.json.JSONArray(); for (Map.Entry<String, String> e : m.entrySet()) a.put(new org.json.JSONArray().put(e.getKey().substring(0, e.getKey().indexOf('\u0000'))).put(e.getValue()));
+            String js = "window.dfApps&&dfApps(" + a + ")"; runOnUiThread(() -> web.evaluateJavascript(js, null));
+        }).start();
+    }
+    private boolean isHome() { ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY); return r != null && getPackageName().equals(r.activityInfo.packageName); }
     private void open(String id) {
+        if ("androidsettings".equals(id) || "homeset".equals(id)) { try { startActivity(new Intent("homeset".equals(id) ? android.provider.Settings.ACTION_HOME_SETTINGS : android.provider.Settings.ACTION_SETTINGS)); } catch (ActivityNotFoundException e) { Toast.makeText(this, "Нет такой настройки", Toast.LENGTH_LONG).show(); } return; }
+        if (id.startsWith("app?") && id.substring(4).matches("[A-Za-z0-9_.]{3,200}")) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(id.substring(4));
+            try { if (i == null) throw new ActivityNotFoundException(); startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (ActivityNotFoundException | SecurityException e) { Toast.makeText(this, "Приложение выключено или удалено", Toast.LENGTH_LONG).show(); sendApps(); }
+            return;
+        }
         java.util.regex.Matcher u = java.util.regex.Pattern.compile("update\\?(v\\d+\\.\\d+\\.\\d+(?:-beta\\.\\d+)?)&([0-9a-f]{64})").matcher(id);
         if (u.matches()) { update(u.group(1), u.group(2)); return; }
         if (id.startsWith("simbrief?")) {
@@ -123,8 +139,8 @@ public class MainActivity extends Activity {
         catch (ActivityNotFoundException | SecurityException e) { Toast.makeText(this, "Приложение выключено или не установлено", Toast.LENGTH_LONG).show(); }
     }
     /** «Назад» сначала закрывает окно расшифровки, потом программу. */
-    @SuppressWarnings("deprecation") @Override public void onBackPressed() { web.evaluateJavascript("!!(window.dfBack&&dfBack())", r -> { if (!"true".equals(r)) super.onBackPressed(); }); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @SuppressWarnings("deprecation") @Override public void onBackPressed() { web.evaluateJavascript("!!(window.dfBack&&dfBack())", r -> { if (!"true".equals(r) && !isHome()) super.onBackPressed(); }); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); sendApps(); }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
     @Override protected void onDestroy() { unregisterReceiver(installed); web.destroy(); super.onDestroy(); }
 }
